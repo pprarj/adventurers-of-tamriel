@@ -15,6 +15,15 @@ String Function PluginName() Global
 	Return "AdventurersOfTamriel.esp"
 EndFunction
 
+String Function MissionsPath() Global
+	{Fase 18 etapa 6 (D252): JsonUtil path of the runtime data of the missions plugin.}
+	Return "../../../Config/AdventurersOfTamriel/missions"
+EndFunction
+
+String Function MissionsPluginName() Global
+	Return "AdventurersOfTamriel_Missions.esp"
+EndFunction
+
 AoT_ContractsCtl Function Get() Global
 	Return Game.GetFormFromFile(0x000DB7, PluginName()) as AoT_ContractsCtl
 EndFunction

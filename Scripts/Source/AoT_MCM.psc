@@ -17,7 +17,10 @@ EndEvent
 
 Event OnGameReload()
 	{D116: the MCM quest hears every load (SKI_QuestBase). The DLC places the contracts must not use (contracts.json) are
-	added to the forbidden list here too, so a pack installed while the game was off is covered at once.}
+	added to the forbidden list here too, so a pack installed while the game was off is covered at once. D238: on a load
+	the call comes from AoT_ReloadPlayerAlias, the quest itself has no alias (D237).}
+	; D239: unconditional probe line, out of the package of 1.4
+	Debug.Trace("[AoT-F18e4] reload start")
 	parent.OnGameReload()
 	; D121: before any hall loads, the attendant and the examiner leave the Real Names - Extended renaming
 	AoT_Hall.ExcludeFromRealNames()
@@ -34,6 +37,10 @@ Event OnGameReload()
 	EndIf
 	; D124: the global of the hall murmur follows the stored switch (a save from before 1.2 has no switch: on)
 	AoT_Core.SyncHallSound()
+	; D231: the ability of the current rank follows the rank and the switch (a save from before 1.4 gets it here)
+	AoT_Core.SyncRankBonus("load")
+	; D405: the points of a save from before the ladder x3 are multiplied by 3, once
+	AoT_Core.MigrateLadderX3()
 	; D144: the portrait key is registered on a save from before 1.3 too
 	AoT_Card card = CardQuest()
 	If card
@@ -53,6 +60,11 @@ Int _optMod = 0
 Int _optSound = 0
 ; D144: the portrait key (the background page); it takes the card key's modifier.
 Int _optPortrait = 0
+; D231: the rank bonus switch.
+Int _optBonus = 0
+; D403: the gold multiplier of each gold class (percent) and the weight of each point type.
+Int[] _optGold
+Int[] _optWeight
 
 Event OnPageReset(String asPage)
 	SetCursorFillMode(TOP_TO_BOTTOM)
@@ -66,7 +78,23 @@ Event OnPageReset(String asPage)
 	_optD32 = AddToggleOption("Suppress vanilla inn and steward bounties", AoT_Core.SuppressVanillaBounties())
 	; D124: label by translation key, as the modifier values (D106)
 	_optSound = AddToggleOption("$AoT_HallSound", AoT_Core.HallSoundOn())
+	_optBonus = AddToggleOption("Rank bonus", AoT_Core.RankBonusOn())
 	_optDebug = AddToggleOption("Debug log", AoT_Core.DebugLogOn())
+	; D403: gold by class and rank points by type, below the guild options
+	AddHeaderOption("Contract gold")
+	_optGold = new Int[4]
+	Int gc = 0
+	While gc < AoT_Core.GoldClassCount()
+		_optGold[gc] = AddSliderOption(GoldLabel(gc), AoT_Core.GoldClassPercent(gc) as Float, "{0}%")
+		gc += 1
+	EndWhile
+	AddHeaderOption("Rank points by type")
+	_optWeight = new Int[10]
+	Int pt = 0
+	While pt < AoT_Core.PointTypeCount()
+		_optWeight[pt] = AddSliderOption(WeightLabel(pt), AoT_Core.PointWeight(pt) as Float, "x{0}")
+		pt += 1
+	EndWhile
 	; D105: the ids SkyUI gave and the value the modifier line shows (R1170 item 1, empty value and menu); debug log only
 	AoT_Core.Log("[AoT] MCM: page reset page=" + asPage + " key=" + _optKey + " mod=" + _optMod + " dbg=" + _optDebug + " stored=" + StorageUtil.GetIntValue(None, "aot_opt_card_mod", 0) + " modText=[" + ModMenuText(AoT_Core.CardModifier()) + "]")
 	; D189: the perk trees in the right column, from the top of the page (SkyUI: odd positions are the right column)
@@ -140,6 +168,56 @@ Int Function SlotOf(Int aiOption)
 	Return -1
 EndFunction
 
+Int Function GoldIndexOf(Int aiOption)
+	{D403: the gold class of a slider of the page, -1 for another option.}
+	If !_optGold
+		Return -1
+	EndIf
+	Return _optGold.Find(aiOption)
+EndFunction
+
+Int Function WeightIndexOf(Int aiOption)
+	{D403: the point type of a slider of the page, -1 for another option.}
+	If !_optWeight
+		Return -1
+	EndIf
+	Return _optWeight.Find(aiOption)
+EndFunction
+
+String Function GoldLabel(Int aiClass)
+	If aiClass == 0
+		Return "Gold: combat contracts"
+	ElseIf aiClass == 1
+		Return "Gold: client requests"
+	ElseIf aiClass == 2
+		Return "Gold: gathering and crafted goods"
+	EndIf
+	Return "Gold: courier"
+EndFunction
+
+String Function WeightLabel(Int aiType)
+	If aiType == 0
+		Return "Combat contracts"
+	ElseIf aiType == 1
+		Return "Client contracts"
+	ElseIf aiType == 2
+		Return "Gathering"
+	ElseIf aiType == 3
+		Return "Crafted goods"
+	ElseIf aiType == 4
+		Return "Courier"
+	ElseIf aiType == 5
+		Return "Missives: kill and bounty hunts"
+	ElseIf aiType == 6
+		Return "Missives: retrieve and track"
+	ElseIf aiType == 7
+		Return "Missives: courier and gather"
+	ElseIf aiType == 9
+		Return "Requests met in a hall"
+	EndIf
+	Return "Missives: any other kind"
+EndFunction
+
 AoT_Card Function CardQuest()
 	{The card's quest. D093: it lives in the main plugin (AoT_CardQuest 0xF59) since the card plugin joined it (D080);
 	the old lookup in AdventurersOfTamriel_Card.esp found nothing, so a new key was never registered.}
@@ -179,6 +257,22 @@ Event OnOptionKeyMapChange(Int aiOption, Int aiKeyCode, String asConflictControl
 EndEvent
 
 Event OnOptionSliderOpen(Int aiOption)
+	Int gc = GoldIndexOf(aiOption)
+	If gc >= 0
+		SetSliderDialogStartValue(AoT_Core.GoldClassPercent(gc) as Float)
+		SetSliderDialogDefaultValue(100.0)
+		SetSliderDialogRange(0.0, 300.0)
+		SetSliderDialogInterval(10.0)
+		Return
+	EndIf
+	Int pt = WeightIndexOf(aiOption)
+	If pt >= 0
+		SetSliderDialogStartValue(AoT_Core.PointWeight(pt) as Float)
+		SetSliderDialogDefaultValue(AoT_Core.TableWeight(pt) as Float)
+		SetSliderDialogRange(0.0, 5.0)
+		SetSliderDialogInterval(1.0)
+		Return
+	EndIf
 	If aiOption == _optFee
 		SetSliderDialogStartValue(AoT_Core.FeeMultiplier())
 		SetSliderDialogDefaultValue(1.0)
@@ -198,6 +292,18 @@ Event OnOptionSliderOpen(Int aiOption)
 EndEvent
 
 Event OnOptionSliderAccept(Int aiOption, Float afValue)
+	Int gc = GoldIndexOf(aiOption)
+	If gc >= 0
+		StorageUtil.SetIntValue(None, "aot_opt_gold_pct_" + gc, afValue as Int)
+		SetSliderOptionValue(aiOption, AoT_Core.GoldClassPercent(gc) as Float, "{0}%")
+		Return
+	EndIf
+	Int pt = WeightIndexOf(aiOption)
+	If pt >= 0
+		StorageUtil.SetIntValue(None, "aot_opt_weight_" + pt, afValue as Int)
+		SetSliderOptionValue(aiOption, AoT_Core.PointWeight(pt) as Float, "x{0}")
+		Return
+	EndIf
 	If aiOption == _optFee
 		StorageUtil.SetFloatValue(None, "aot_opt_fee_mult", afValue)
 		SetSliderOptionValue(aiOption, afValue, "x{2}")
@@ -230,6 +336,15 @@ Event OnOptionSelect(Int aiOption)
 		EndIf
 		SetToggleOptionValue(aiOption, snd)
 		AoT_Core.SyncHallSound(True)
+	ElseIf aiOption == _optBonus
+		Bool bon = !AoT_Core.RankBonusOn()
+		If bon
+			StorageUtil.SetIntValue(None, "aot_opt_rank_bonus", 1)
+		Else
+			StorageUtil.SetIntValue(None, "aot_opt_rank_bonus", 0)
+		EndIf
+		SetToggleOptionValue(aiOption, bon)
+		AoT_Core.SyncRankBonus("settings")
 	ElseIf aiOption == _optDebug
 		Bool dbg = !AoT_Core.DebugLogOn()
 		If dbg
@@ -302,6 +417,19 @@ Event OnOptionMenuAccept(Int aiOption, Int aiIndex)
 EndEvent
 
 Event OnOptionDefault(Int aiOption)
+	Int gc = GoldIndexOf(aiOption)
+	If gc >= 0
+		StorageUtil.UnsetIntValue(None, "aot_opt_gold_pct_" + gc)
+		SetSliderOptionValue(aiOption, AoT_Core.GoldClassPercent(gc) as Float, "{0}%")
+		Return
+	EndIf
+	Int pt = WeightIndexOf(aiOption)
+	If pt >= 0
+		; D403: the default is the table's weight, so the key leaves the save
+		StorageUtil.UnsetIntValue(None, "aot_opt_weight_" + pt)
+		SetSliderOptionValue(aiOption, AoT_Core.PointWeight(pt) as Float, "x{0}")
+		Return
+	EndIf
 	If aiOption == _optKey
 		StorageUtil.SetIntValue(None, "aot_opt_card_key", 65)
 		SetKeyMapOptionValue(aiOption, 65)
@@ -336,6 +464,11 @@ Event OnOptionDefault(Int aiOption)
 		SetToggleOptionValue(aiOption, True)
 		AoT_Core.SyncHallSound(True)
 		Return
+	ElseIf aiOption == _optBonus
+		StorageUtil.SetIntValue(None, "aot_opt_rank_bonus", 1)
+		SetToggleOptionValue(aiOption, True)
+		AoT_Core.SyncRankBonus("settings")
+		Return
 	ElseIf aiOption == _optDebug
 		StorageUtil.SetIntValue(None, "aot_opt_debug", 0)
 		SetToggleOptionValue(aiOption, False)
@@ -366,8 +499,15 @@ Event OnOptionHighlight(Int aiOption)
 		SetInfoText("Hides the vanilla bounty and steward quests the guild replaces. Default on. With it on, stewards and innkeepers do not offer them.")
 	ElseIf aiOption == _optSound
 		SetInfoText("The murmur of people talking in the guild halls. Default on. The tavern music of the halls is the game's own and follows the game's music volume.")
+	ElseIf aiOption == _optBonus
+		SetInfoText("A bonus that grows with your guild rank: Health, Magicka and Stamina, and cheaper guild fees from rank D on. Only the bonus of your current rank applies. Default on.")
 	ElseIf aiOption == _optDebug
 		SetInfoText("Writes the guild's informational lines to the Papyrus log. Errors are always written. Default off.")
+	EndIf
+	If GoldIndexOf(aiOption) >= 0
+		SetInfoText("Percent of the table's gold paid for this kind of mission, by its band. Missives quests are paid by Missives itself and do not change here. Default 100%.")
+	ElseIf WeightIndexOf(aiOption) >= 0
+		SetInfoText("Rank points of a finished mission are the points of its band times this weight. 0 means this kind gives no points. Default: requests met in a hall 4, combat and kill hunts 3, client contracts, retrieve and track 2, the rest 1.")
 	EndIf
 	If SlotOf(aiOption) >= 0
 		SetInfoText("The skill whose perk tree this column of the card shows. With every column on (none), the card shows the five skills of highest level.")

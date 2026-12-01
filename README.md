@@ -3,7 +3,7 @@
 An adventurers' guild for Skyrim: a branch of the guild in every hold, a board of ranked contracts from F to S, and
 promotion earned through points and proof.
 
-**Status: released.** Version 1.3.0 is on Nexus Mods:
+**Status: released.** Version 1.4.0 is on Nexus Mods:
 https://www.nexusmods.com/skyrimspecialedition/mods/194936
 
 ## What the mod does

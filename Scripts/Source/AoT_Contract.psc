@@ -21,6 +21,9 @@ other runs.}
 Quest Property Counterpart3 Auto
 {Fase 10 (D047): a third quest of the same places (the S2 dwemer contract shares them with the
 common contract, the emergency call and the A2 lair contract).}
+Int Property Kind = 0 Auto
+{Fase 18 etapa 6 (D204, D253): the kind of the mission in the ledger. 0 is a board contract and writes nothing; 1 to 15
+go to aot_contract_kind when the contract opens (1 side mission, 2 guild only).}
 
 ; Stages: 0 offered, 20 hunt, 100 complete, 105 failed or abandoned, 110 retired offer.
 
@@ -54,6 +57,26 @@ Bool Function IsOfferable()
 	Return t && !t.IsDead() && NoteRef() && DungeonLocation()
 EndFunction
 
+Location Function ListLocation()
+	{D431: the place the abandon list shows for this contract, never empty: the Dungeon (alias 1); a mission without one
+	(gather and crafted work) answers its hold (alias 0). The courier answers the recipient's city.}
+	Location loc = DungeonLocation()
+	If loc
+		Return loc
+	EndIf
+	LocationAlias a = GetAlias(0) as LocationAlias
+	If a
+		Return a.GetLocation()
+	EndIf
+	Return None
+EndFunction
+
+Bool Function LacksTarget()
+	{D137, D256: a started quest with a place and no Boss; the board forbids that place. A mission whose alias 2 is not an
+	actor answers False.}
+	Return DungeonLocation() && !TargetActor()
+EndFunction
+
 Function TryOpen()
 	{The player took the note: the contract opens in the ledger and the hunt starts.}
 	If !IsRunning() || GetStage() >= 20
@@ -62,6 +85,9 @@ Function TryOpen()
 	Int id = AoT_Core.FindOpenContract(self as Quest)
 	If id == 0
 		id = AoT_Core.OpenContract(self as Quest, Band)
+		If id > 0 && Kind > 0
+			AoT_Core.SetContractKind(id, Kind)
+		EndIf
 	EndIf
 	Debug.Trace("[AoT-F9] TryOpen " + self + " band=" + Band + " hold=" + HoldIndex + " -> id=" + id + " dungeon=" + DungeonLocation())
 	If id > 0
@@ -88,27 +114,93 @@ Bool Function TryComplete()
 	Return True
 EndFunction
 
+Int Function MissionGoldClass()
+	{D400: the gold class of the mission (AoT_Core.GoldFor). The dungeon, situation and emergency contracts are combat (0);
+	a subclass of another class answers its own.}
+	Return 0
+EndFunction
+
+Int Function MissionPointType()
+	{D402: the point type of the mission (AoT_Core.PointsFor). Combat (0) here; a subclass of another type answers its own.}
+	Return 0
+EndFunction
+
 Bool Function Deliver()
-	{Fase 14 etapa 2: reported at the attendant. The ledger closes as completed (the band's points) and the band's
-	gold of the table is paid (aot_gold_by_band); then the quest ends as before.}
+	{Fase 14 etapa 2: reported at the attendant. The ledger closes as completed (the band's points times the weight of the
+	mission's type, D402) and the gold of the mission's class and band is paid (AoT_Core.GoldFor, D400); then the quest
+	ends as before.}
 	Int id = AoT_Core.FindOpenContract(self as Quest)
 	If id == 0
 		StorageUtil.FormListRemove(None, "aot_to_report", self as Quest, True)
 		Debug.Trace("[AoT-F14] Deliver no open contract on " + self)
 		Return False
 	EndIf
-	Bool ok = AoT_Core.CompleteContract(id)
+	Int goldClass = MissionGoldClass()
+	Int pointType = MissionPointType()
+	Bool ok = AoT_Core.CompleteContractTyped(id, pointType)
 	Int gold = 0
 	If ok
-		gold = AoT_Core.GoldForBand(Band)
+		gold = AoT_Core.GoldFor(goldClass, Band)
 		If gold > 0
 			Game.GetPlayer().AddItem(Game.GetForm(0x0000000F), gold)
 		EndIf
+		AoT_Core.LogDelivery(id, goldClass, Band, gold as String, pointType)
+		CompleteShownObjectives()
 		MirrorStage(100)
 		Finish(id)
 	EndIf
 	Debug.Trace("[AoT-F14] Deliver id=" + id + " -> " + ok + " gold=" + gold + " points=" + AoT_Core.GetPoints())
 	Return ok
+EndFunction
+
+Int[] Function OwnObjectives()
+	{D446: the objectives the quests of this class have. Asking a quest for one it does not have writes a line in the
+	Papyrus log, so only these are asked. A subclass with others answers its own.}
+	Int[] a = new Int[1]
+	a[0] = 20
+	Return a
+EndFunction
+
+Function CompleteShownObjectives()
+	{D430: a delivered contract leaves the journal. Every objective still shown and open is completed before the stage and
+	the stop (a quest stopped with an open objective stays in the Miscellaneous list, D105), for every subclass: they all
+	deliver through the base. An objective never shown is left alone, so the notice of a step the player did not see does
+	not appear. D446: only the objectives of the class (OwnObjectives); the lines are built only for the debug log.}
+	Bool dbg = AoT_Core.DebugLogOn()
+	String before = ""
+	If dbg
+		before = ShownObjectives()
+	EndIf
+	Int[] a = OwnObjectives()
+	Int i = 0
+	While i < a.Length
+		CompleteIfShown(a[i])
+		i += 1
+	EndWhile
+	If dbg
+		AoT_Core.Log("[AoT] Contract: objectives completed on delivery, " + before + " -> " + ShownObjectives() + ", " + self)
+	EndIf
+EndFunction
+
+Function CompleteIfShown(Int aiObjective)
+	If IsObjectiveDisplayed(aiObjective) && !IsObjectiveCompleted(aiObjective) && !IsObjectiveFailed(aiObjective)
+		SetObjectiveCompleted(aiObjective)
+	EndIf
+EndFunction
+
+String Function ShownObjectives()
+	{displayed/completed/failed of the class's objectives, for the debug line.}
+	String line = ""
+	Int[] a = OwnObjectives()
+	Int i = 0
+	While i < a.Length
+		If i > 0
+			line += " "
+		EndIf
+		line += a[i] + "=" + ObjectiveState(a[i])
+		i += 1
+	EndWhile
+	Return line
 EndFunction
 
 Bool Function TryAbandon()
@@ -131,6 +223,10 @@ Function CloseObjectives()
 	{D106: an abandoned contract leaves the journal. Hiding the objective and stopping the quest left it in the
 	Miscellaneous list (D105, R1170 item 2), so the objectives are failed before the stage and the stop, the order the
 	Missives family of mods uses to give up a quest. The line reads objective 20 before and after (debug log only).}
+	If !AoT_Core.DebugLogOn()
+		FailAllObjectives()
+		Return
+	EndIf
 	String before = ObjectiveState(20)
 	FailAllObjectives()
 	AoT_Core.Log("[AoT] Contract: objectives failed on abandon, obj20 " + before + " -> " + ObjectiveState(20) + ", " + self)

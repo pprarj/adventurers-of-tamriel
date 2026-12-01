@@ -100,14 +100,110 @@ Int Function Background() Global
 	Return b
 EndFunction
 
-String Function Take() Global
+; D315: the head slots the portrait takes off: 30 head (0x1), 31 hair (0x2, where hoods and helmets sit) and 42 circlet
+; (0x1000). The forms taken off wait in the save under this key until HelmetBack() puts them on again.
+Int Function HeadSlotCount() Global
+	Return 3
+EndFunction
+
+Int Function HeadSlotMask(Int aiIndex) Global
+	If aiIndex == 1
+		Return 0x00000002
+	ElseIf aiIndex == 2
+		Return 0x00001000
+	EndIf
+	Return 0x00000001
+EndFunction
+
+String Function HelmetListKey() Global
+	Return "aot_portrait_helmet_off"
+EndFunction
+
+Int Function HelmetSetting() Global
+	{D317: 0 the portrait is taken without the helmet (the default), 1 with it. In the save, as the background, and
+	written only by a confirm.}
+	If StorageUtil.GetIntValue(None, "aot_portrait_helmet", 0) == 1
+		Return 1
+	EndIf
+	Return 0
+EndFunction
+
+String Function HeadWorn() Global
+	{What slot 30 holds now, for the log line the bench reads.}
+	Form f = Game.GetPlayer().GetWornForm(0x00000001)
+	If f == None
+		Return "none"
+	EndIf
+	Return f as String
+EndFunction
+
+Int Function HelmetOff() Global
+	{D315: takes off what the player wears in the head slots, silently, and keeps each form in the list. A piece on two
+	slots is worn by both masks and taken off once (the second mask finds nothing any more). What is already off from an
+	earlier capture of the same opening stays off and stays in the list. Returns how many came off now.}
+	Actor p = Game.GetPlayer()
+	String k = HelmetListKey()
+	Int n = 0
+	Int i = 0
+	While i < HeadSlotCount()
+		Form f = p.GetWornForm(HeadSlotMask(i))
+		If f != None
+			p.UnequipItem(f, False, True)
+			StorageUtil.FormListAdd(None, k, f, False)
+			n += 1
+		EndIf
+		i += 1
+	EndWhile
+	Return n
+EndFunction
+
+Int Function HelmetBack(String asVia) Global
+	{D316: puts on again, silently, every form HelmetOff() took off, then empties the list. A form no longer in the
+	inventory, or already worn, is skipped. Nothing in the list: nothing done and no line. Returns how many were put on.}
+	String k = HelmetListKey()
+	Int c = StorageUtil.FormListCount(None, k)
+	If c <= 0
+		Return 0
+	EndIf
+	Actor p = Game.GetPlayer()
+	Int n = 0
+	Int i = 0
+	While i < c
+		Form f = StorageUtil.FormListGet(None, k, i)
+		If f != None && p.GetItemCount(f) > 0 && !p.IsEquipped(f)
+			p.EquipItem(f, False, True)
+			n += 1
+		EndIf
+		i += 1
+	EndWhile
+	StorageUtil.FormListClear(None, k)
+	; Always on: one per return, the line the bench reads
+	Debug.Trace("[AoT] Portrait: helmet back, " + n + " equipped, of " + c + " via=" + asVia + " head=" + HeadWorn())
+	Return n
+EndFunction
+
+String Function Take(Int aiHelmet = -1) Global
 	{One capture to the pending key, never repeated (a refusal is said on the page). Latent: a few frames, and up to
 	CameraSeconds() + SettleSeconds() more from the first person. Returns the file name, "" when refused.
 	D161: the native takes the picture only in the plain third-person view. From the first person (camera state 0) the
 	capture switches to the third person, waits for it, takes the picture and goes back to the first person, so the
-	player takes as many as they want without changing the view by hand. Any other state is left as it is.}
+	player takes as many as they want without changing the view by hand. Any other state is left as it is.
+	D315: aiHelmet 0 takes the head slots off first (they come back through HelmetBack, when the page closes), 1 puts
+	back what an earlier capture of the opening took off, -1 (a caller from before 1.4) leaves the head as it is. A
+	change waits SettleSeconds() before the picture, so the hair has fallen.}
 	If !Available()
 		Return ""
+	EndIf
+	Bool headChanged = False
+	If aiHelmet == 0
+		Int off = HelmetOff()
+		; Always on: the line the bench reads, one per capture
+		Debug.Trace("[AoT] Portrait: helmet off, " + off + " removed, " + StorageUtil.FormListCount(None, HelmetListKey()) + " off in all")
+		headChanged = off > 0
+	ElseIf aiHelmet == 1
+		Int put = HelmetBack("helmet on")
+		Debug.Trace("[AoT] Portrait: helmet on, 0 removed")
+		headChanged = put > 0
 	EndIf
 	Int cam = Game.GetCameraState()
 	Bool back = cam == 0
@@ -121,15 +217,20 @@ String Function Take() Global
 		EndWhile
 		; the state changes before the camera has zoomed out of the head
 		Utility.WaitMenuMode(SettleSeconds())
+	ElseIf headChanged
+		; D315: the settle above already covers a head change made before the camera switch
+		Utility.WaitMenuMode(SettleSeconds())
 	EndIf
 	Int at = Game.GetCameraState()
 	StorageUtil.SetIntValue(None, "aot_portrait_take_cam", at)
+	; D318: slot 30 read just before the capture, for the bench
+	String headAt = HeadWorn()
 	String got = Lodestone.CapturePlayerPortraitCutout(Folder(), Size(), SlotKey(PendingSlot()), True)
 	If back
 		Game.ForceFirstPerson()
 	EndIf
 	; Always on: the camera the capture started from, the one it ran in, and whether it went back
-	Debug.Trace("[AoT] Portrait: camera from=" + cam + " capture=" + at + " back=" + back + " now=" + Game.GetCameraState())
+	Debug.Trace("[AoT] Portrait: camera from=" + cam + " capture=" + at + " back=" + back + " now=" + Game.GetCameraState() + " head=" + headAt)
 	Return got
 EndFunction
 
@@ -174,8 +275,12 @@ String Function RefusalText(Int aiCameraState) Global
 	Return "The portrait was not taken. Face the camera and take it again."
 EndFunction
 
-Function Confirm(String asNewFile, Int aiBackground) Global
-	{The page's confirm: a new file makes its key the confirmed one; the background is kept either way.}
+Function Confirm(String asNewFile, Int aiBackground, Int aiHelmet = -1) Global
+	{The page's confirm: a new file makes its key the confirmed one; the background is kept either way, and so is the
+	helmet choice (D317, 0 or 1; -1 from a caller before 1.4 leaves it as it is).}
+	If aiHelmet == 0 || aiHelmet == 1
+		StorageUtil.SetIntValue(None, "aot_portrait_helmet", aiHelmet)
+	EndIf
 	Int bg = aiBackground
 	If bg < 0 || bg >= BackgroundCount()
 		bg = 0

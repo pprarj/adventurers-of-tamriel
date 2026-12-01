@@ -234,7 +234,8 @@ Quest Function PickStartableFromFLST(FormList akFLST)
                 if q.GetStage() == 0
                     q.SetStage(110)
                 endif
-            else
+            elseif AoT_Core.FindOpenContract(q) == 0
+                ; D445: never a quest with an open contract in the ledger
                 bool ok = q.Start()
                 if ok
                     return q

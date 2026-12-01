@@ -16,6 +16,14 @@ Actor Function RisenActor()
 	Return None
 EndFunction
 
+Int[] Function OwnObjectives()
+	{D446: the objectives of this class's quests.}
+	Int[] a = new Int[2]
+	a[0] = 20
+	a[1] = 30
+	Return a
+EndFunction
+
 Bool Function TryComplete()
 	{Called by the Target alias on the death of the Boss. Phase 1 ends here; the point waits for
 	the Risen (RisenDied).}

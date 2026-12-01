@@ -96,6 +96,7 @@ Bool Function JoinGuild() Global
 	StorageUtil.SetIntValue(None, "aot_member", 1)
 	JoinedDay()
 	InvalidateBoards()
+	SyncRankBonus("join")
 	Return True
 EndFunction
 
@@ -264,16 +265,347 @@ Int Function PointsForBand(Int aiBand) Global
 EndFunction
 
 Int Function GoldForBand(Int aiBand) Global
-	{Fase 14 etapa 2: gold the attendant pays when a contract of this band is reported (aot_gold_by_band of the table);
-	0 on a bad band or a missing entry.}
+	{Fase 14 etapa 2, kept for callers of the 1.3 surface: the gold of a combat contract of this band (GoldFor class 0).}
+	Return GoldFor(0, aiBand)
+EndFunction
+
+; ---------------------------------------------------------------------------
+; Gold by class and points by type (Fase 18 etapa 19, D400 to D409). Gold classes: 0 combat (dungeon, situation and
+; emergency contracts), 1 client (recovery, rescue, ambush and lost item requests), 2 gathering and crafted goods,
+; 3 courier. Point types: 0 combat, 1 client, 2 gathering, 3 crafted goods, 4 courier, 5 missive kill or bounty hunt,
+; 6 missive retrieve or track, 7 missive courier or gather, 8 missive of a family the table does not know, 9 request of
+; a giver met in a hall (D435).
+; ---------------------------------------------------------------------------
+
+Int Function GoldClassCount() Global
+	Return 4
+EndFunction
+
+Int Function PointTypeCount() Global
+	Return 10
+EndFunction
+
+String Function GoldClassKey(Int aiClass) Global
+	{The table key of a gold class; "" for a bad class.}
+	If aiClass == 0
+		Return "aot_gold_combat"
+	ElseIf aiClass == 1
+		Return "aot_gold_client"
+	ElseIf aiClass == 2
+		Return "aot_gold_gather"
+	ElseIf aiClass == 3
+		Return "aot_gold_courier"
+	EndIf
+	Return ""
+EndFunction
+
+String Function GoldClassName(Int aiClass) Global
+	If aiClass == 0
+		Return "combat"
+	ElseIf aiClass == 1
+		Return "client"
+	ElseIf aiClass == 2
+		Return "gather"
+	ElseIf aiClass == 3
+		Return "courier"
+	ElseIf aiClass == -1
+		Return "missive"
+	EndIf
+	Return "class" + aiClass
+EndFunction
+
+String Function PointTypeName(Int aiType) Global
+	If aiType == 0
+		Return "combat"
+	ElseIf aiType == 1
+		Return "client"
+	ElseIf aiType == 2
+		Return "gather"
+	ElseIf aiType == 3
+		Return "crafted"
+	ElseIf aiType == 4
+		Return "courier"
+	ElseIf aiType == 5
+		Return "missive-kill"
+	ElseIf aiType == 6
+		Return "missive-retrieve"
+	ElseIf aiType == 7
+		Return "missive-courier"
+	ElseIf aiType == 8
+		Return "missive-other"
+	ElseIf aiType == 9
+		Return "request"
+	EndIf
+	Return "none"
+EndFunction
+
+String Function BandLetter(Int aiBand) Global
+	{F to A for the bands 0 to 5, the letters the gold table uses.}
+	If aiBand == 0
+		Return "F"
+	ElseIf aiBand == 1
+		Return "E"
+	ElseIf aiBand == 2
+		Return "D"
+	ElseIf aiBand == 3
+		Return "C"
+	ElseIf aiBand == 4
+		Return "B"
+	ElseIf aiBand == 5
+		Return "A"
+	EndIf
+	Return "?" + aiBand
+EndFunction
+
+Int Function GoldClassPercent(Int aiClass) Global
+	{D403: the settings page's multiplier of a gold class, in percent, 0 to 300; 100 by default.}
+	Int v = StorageUtil.GetIntValue(None, "aot_opt_gold_pct_" + aiClass, 100)
+	If v < 0
+		Return 0
+	ElseIf v > 300
+		Return 300
+	EndIf
+	Return v
+EndFunction
+
+Int Function GoldFor(Int aiClass, Int aiBand) Global
+	{D400: the one function every gold payment of the guild goes through. The table of the class (aot_gold_<class>, F to
+	A), then the class multiplier of the settings page (D403), then the rank bonus (D231). 0 on a bad class or band. A
+	table without the class key (an older points.json) pays the old aot_gold_by_band, with one line in the log (D401).}
 	If aiBand < 0 || aiBand > MaxBand()
 		Return 0
 	EndIf
-	If JsonUtil.IntListCount(TablePath(), "aot_gold_by_band") <= aiBand
-		Debug.Trace("[AoT] table: aot_gold_by_band missing or short")
+	String k = GoldClassKey(aiClass)
+	If k == ""
+		Debug.Trace("[AoT] GoldFor: bad class " + aiClass)
 		Return 0
 	EndIf
-	Return JsonUtil.IntListGet(TablePath(), "aot_gold_by_band", aiBand)
+	Int base = 0
+	If JsonUtil.IntListCount(TablePath(), k) > aiBand
+		base = JsonUtil.IntListGet(TablePath(), k, aiBand)
+	ElseIf JsonUtil.IntListCount(TablePath(), "aot_gold_by_band") > aiBand
+		Debug.Trace("[AoT] table: " + k + " missing, paying the old aot_gold_by_band")
+		base = JsonUtil.IntListGet(TablePath(), "aot_gold_by_band", aiBand)
+	Else
+		Debug.Trace("[AoT] table: " + k + " missing or short")
+		Return 0
+	EndIf
+	base = ApplyPercent(base, GoldClassPercent(aiClass) - 100)
+	; D231: the rank bonus raises the reward by a percentage of the current rank
+	Return ApplyPercent(base, RankBonus("aot_bonus_gold_pct"))
+EndFunction
+
+Int Function TableWeight(Int aiType) Global
+	{D402: the weight of a point type in the table (aot_point_weight); when the entry is missing, 1, or 4 for the request
+	(D435: a table from before type 9 keeps the request above the board).}
+	If aiType < 0 || aiType >= PointTypeCount()
+		Return 1
+	EndIf
+	If JsonUtil.IntListCount(TablePath(), "aot_point_weight") <= aiType
+		Debug.Trace("[AoT] table: aot_point_weight missing or short for type " + aiType)
+		If aiType == 9
+			Return 4
+		EndIf
+		Return 1
+	EndIf
+	Int w = JsonUtil.IntListGet(TablePath(), "aot_point_weight", aiType)
+	If w < 0
+		Return 0
+	EndIf
+	Return w
+EndFunction
+
+Int Function PointWeight(Int aiType) Global
+	{D402, D403: the weight of a point type, 0 to 5: the settings page's value when it set one, else the table's. A type
+	outside the list (-1, a caller of the 1.3 surface) weighs 1.}
+	If aiType < 0 || aiType >= PointTypeCount()
+		Return 1
+	EndIf
+	String k = "aot_opt_weight_" + aiType
+	If StorageUtil.HasIntValue(None, k)
+		Int v = StorageUtil.GetIntValue(None, k, 1)
+		If v < 0
+			Return 0
+		ElseIf v > 5
+			Return 5
+		EndIf
+		Return v
+	EndIf
+	Return TableWeight(aiType)
+EndFunction
+
+Int Function PointsFor(Int aiBand, Int aiType) Global
+	{D402: points a completed contract is worth: the band's points times the weight of its type, times the points
+	multiplier of the settings page. -1 on a bad band or a table error; 0 with weight 0.}
+	If aiBand < 0 || aiBand > MaxBand()
+		Return -1
+	EndIf
+	If JsonUtil.IntListCount(TablePath(), "aot_points_by_band") <= aiBand
+		Debug.Trace("[AoT] table: aot_points_by_band missing or short")
+		Return -1
+	EndIf
+	Int base = JsonUtil.IntListGet(TablePath(), "aot_points_by_band", aiBand) * PointWeight(aiType)
+	Return ScaleByOption(base, PointsMultiplier())
+EndFunction
+
+Function LogDelivery(Int aiId, Int aiClass, Int aiBand, String asGold, Int aiType) Global
+	{D404: the line of every delivery, always written (the in-game test reads it).}
+	Debug.Trace("[AoT] deliver id=" + aiId + " class=" + GoldClassName(aiClass) + " band=" + BandLetter(aiBand) + " gold=" + asGold + " type=" + PointTypeName(aiType) + " weight=" + PointWeight(aiType) + " points=" + ContractDelta(aiId) + " total=" + GetPoints() + "/" + LadderStep(GetRank()) + " rank=" + GetRank())
+EndFunction
+
+Function MigrateLadderX3() Global
+	{D405: the ladder of 1.4 needs three times the points (aot_ladder x3, table version 4), so the points a save already
+	holds inside its rank are multiplied by 3, once. The flag aot_ladder_x3 is written first, so a second call (load and
+	write paths both call this) changes nothing. A save newer than this build is left alone.}
+	If StorageUtil.HasIntValue(None, "aot_ladder_x3")
+		Return
+	EndIf
+	If StorageUtil.GetIntValue(None, "aot_schema", 0) > SchemaCode()
+		Return
+	EndIf
+	StorageUtil.SetIntValue(None, "aot_ladder_x3", 1)
+	Int before = StorageUtil.GetIntValue(None, "aot_points", 0)
+	If before > 0
+		StorageUtil.SetIntValue(None, "aot_points", before * 3)
+	EndIf
+	Debug.Trace("[AoT] ladder x3: points " + before + " -> " + StorageUtil.GetIntValue(None, "aot_points", 0) + " rank=" + GetRank())
+EndFunction
+
+Int Function ApplyPercent(Int aiValue, Int aiPct) Global
+	{D231: aiValue changed by aiPct percent (negative = less), rounded half up in whole numbers (no float: 1.05 is not
+	exact in a float, and 52.5 would round down). A positive value never goes below 1; -100 or less gives 0.}
+	If aiValue <= 0 || aiPct == 0
+		Return aiValue
+	EndIf
+	If aiPct <= -100
+		Return 0
+	EndIf
+	Int r = (aiValue * (100 + aiPct) + 50) / 100
+	If r < 1
+		r = 1
+	EndIf
+	Return r
+EndFunction
+
+; ---------------------------------------------------------------------------
+; Rank bonus (Fase 18 etapa 4, D231). Table: Data/Config/AdventurersOfTamriel/rank_bonus.json, SUBSTITUTIVE (row N
+; is the whole bonus of rank N, nothing adds up across ranks). Health, magicka and stamina (D234) are one ability per
+; rank (aot_bonus_spell_id), only the current rank's on the player; contract gold (GoldForBand, all zero since D235)
+; and guild fees (AoT_Attendant.FeeForBand) read their column at the moment of use. Members only; the settings page
+; turns it off.
+; ---------------------------------------------------------------------------
+
+String Function BonusPath() Global
+	{JsonUtil path of the rank bonus table, relative to Data/SKSE/Plugins/StorageUtilData.}
+	Return "../../../Config/AdventurersOfTamriel/rank_bonus"
+EndFunction
+
+Bool Function RankBonusOn() Global
+	{D231: the rank bonus, on by default. Stored by the settings page (aot_opt_rank_bonus).}
+	Return StorageUtil.GetIntValue(None, "aot_opt_rank_bonus", 1) != 0
+EndFunction
+
+Int Function RankBonus(String asColumn) Global
+	{D231: one column of rank_bonus.json at the player's current rank, 0 when the bonus is off, the player has not
+	joined, or the entry is missing. Never below 0.}
+	If !RankBonusOn() || !IsMember()
+		Return 0
+	EndIf
+	Int r = GetRank()
+	If r < 0 || r > MaxRank()
+		Return 0
+	EndIf
+	If JsonUtil.IntListCount(BonusPath(), asColumn) <= r
+		Debug.Trace("[AoT] rank bonus: " + asColumn + " missing or short")
+		Return 0
+	EndIf
+	Int v = JsonUtil.IntListGet(BonusPath(), asColumn, r)
+	If v < 0
+		Return 0
+	EndIf
+	Return v
+EndFunction
+
+Function SyncRankBonus(String asWhy) Global
+	{D231: puts on the player the ability of the current rank and takes every other rank's off (substitutive: one at a
+	time). With the bonus off, or before joining, takes all of them off. Idempotent: a load, a promotion, the join and
+	the settings page all call it, and an ability already in place is not added twice. No demotion exists (D-21), so a
+	rank never goes back and the ability of a lower rank only leaves.}
+	Actor p = Game.GetPlayer()
+	String path = BonusPath()
+	String plugin = JsonUtil.GetStringValue(path, "aot_bonus_plugin", "AdventurersOfTamriel.esp")
+	Int want = -1
+	If RankBonusOn() && IsMember()
+		want = GetRank()
+	EndIf
+	Int n = JsonUtil.IntListCount(path, "aot_bonus_spell_id")
+	If n <= MaxRank()
+		Debug.Trace("[AoT] rank bonus: aot_bonus_spell_id missing or short (" + n + ")")
+	EndIf
+	Int added = 0
+	Int removed = 0
+	Int i = 0
+	While i < n
+		Spell s = Game.GetFormFromFile(JsonUtil.IntListGet(path, "aot_bonus_spell_id", i), plugin) as Spell
+		If !s
+			If i == want
+				Debug.Trace("[AoT] rank bonus: no ability for rank " + i + " in " + plugin)
+			EndIf
+		ElseIf i == want
+			If !p.HasSpell(s)
+				p.AddSpell(s, False)
+				added += 1
+			EndIf
+		ElseIf p.HasSpell(s)
+			p.RemoveSpell(s)
+			removed += 1
+		EndIf
+		i += 1
+	EndWhile
+	Log("[AoT-F18e4] rank bonus " + asWhy + ": rank=" + GetRank() + " on=" + RankBonusOn() + " member=" + IsMember() + " ability=" + want + " added=" + added + " removed=" + removed)
+EndFunction
+
+String Function RankBonusText() Global
+	{D231, D234: one line for the card, the bonus of the current rank: "+50 health, +50 magicka, +50 stamina, -15% guild
+	fees"; contract gold only when its column is not zero; "off" when the settings page turned it off, "" before joining.}
+	If !IsMember()
+		Return ""
+	EndIf
+	If !RankBonusOn()
+		Return "off"
+	EndIf
+	String t = ""
+	Int v = RankBonus("aot_bonus_health")
+	If v > 0
+		t = "+" + v + " health"
+	EndIf
+	v = RankBonus("aot_bonus_magicka")
+	If v > 0
+		t = _JoinBonus(t, "+" + v + " magicka")
+	EndIf
+	v = RankBonus("aot_bonus_stamina")
+	If v > 0
+		t = _JoinBonus(t, "+" + v + " stamina")
+	EndIf
+	v = RankBonus("aot_bonus_gold_pct")
+	If v > 0
+		t = _JoinBonus(t, "+" + v + "% contract gold")
+	EndIf
+	v = RankBonus("aot_bonus_fee_pct")
+	If v > 0
+		t = _JoinBonus(t, "-" + v + "% guild fees")
+	EndIf
+	If t == ""
+		Return "none"
+	EndIf
+	Return t
+EndFunction
+
+String Function _JoinBonus(String asLeft, String asRight) Global
+	If asLeft == ""
+		Return asRight
+	EndIf
+	Return asLeft + ", " + asRight
 EndFunction
 
 ; ---------------------------------------------------------------------------
@@ -560,8 +892,14 @@ Int Function OpenContract(Quest akQuest, Int aiBand) Global
 EndFunction
 
 Bool Function CompleteContract(Int aiId) Global
-	{Completed: adds the band's points. Acts once per contract, and only while it is open.}
-	Return _Close(aiId, 2)
+	{Completed: adds the band's points with weight 1 (the 1.3 surface). The guild's own callers use CompleteContractTyped.
+	Acts once per contract, and only while it is open.}
+	Return _CloseTyped(aiId, 2, -1)
+EndFunction
+
+Bool Function CompleteContractTyped(Int aiId, Int aiType) Global
+	{D402: completed, worth the band's points times the weight of aiType (PointsFor). Once per contract, while open.}
+	Return _CloseTyped(aiId, 2, aiType)
 EndFunction
 
 Bool Function AbandonContract(Int aiId) Global
@@ -617,6 +955,7 @@ Bool Function Promote() Global
 	StorageUtil.SetIntValue(None, "aot_rank", current + 1)
 	StorageUtil.SetIntValue(None, "aot_points", 0)
 	InvalidateBoards()
+	SyncRankBonus("promotion")
 	; Public contract 1.0: tell other mods. numArg = the new rank (0 = F ... 6 = S), strArg empty.
 	Game.GetPlayer().SendModEvent("AoT_Promoted", "", (current + 1) as Float)
 	Return True
@@ -646,11 +985,41 @@ Function _MigrateBootContract() Global
 	EndIf
 EndFunction
 
+Int Function ContractKind(Int aiId) Global
+	{Fase 18 etapa 6 (D204, D253): the kind of a ledger entry, read from aot_contract_kind (id * 16 + kind). 0 = a board
+	contract: the key is absent in every save before 1.4 and holds only the missions that are not of the board.}
+	Int n = StorageUtil.IntListCount(None, "aot_contract_kind")
+	Int i = 0
+	While i < n
+		Int e = StorageUtil.IntListGet(None, "aot_contract_kind", i)
+		If e / 16 == aiId
+			Return e % 16
+		EndIf
+		i += 1
+	EndWhile
+	Return 0
+EndFunction
+
+Bool Function SetContractKind(Int aiId, Int aiKind) Global
+	{D204, D253: writes the kind of an open ledger entry once. Kind 1 to 15; an id outside the ledger, a kind already
+	written or a newer save schema change nothing.}
+	If aiId <= 0 || aiId > ContractCount() || aiKind < 1 || aiKind > 15
+		Debug.Trace("[AoT] SetContractKind: bad id " + aiId + " or kind " + aiKind)
+		Return False
+	EndIf
+	If ContractKind(aiId) != 0 || !_CanWrite()
+		Return False
+	EndIf
+	StorageUtil.IntListAdd(None, "aot_contract_kind", aiId * 16 + aiKind, True)
+	Return True
+EndFunction
+
 Bool Function _CanWrite() Global
 	{Stamps the schema on the first write; refuses to write over a newer format.}
 	Int stored = StorageUtil.GetIntValue(None, "aot_schema", 0)
 	If stored == 0
 		StorageUtil.SetIntValue(None, "aot_schema", SchemaCode())
+		MigrateLadderX3()
 		_MigrateBootContract()
 		Return True
 	EndIf
@@ -664,6 +1033,7 @@ Bool Function _CanWrite() Global
 		StorageUtil.SetIntValue(None, "aot_schema", SchemaCode())
 		Debug.Trace("[AoT] save schema " + stored + " migrated to " + SchemaCode())
 	EndIf
+	MigrateLadderX3()
 	_MigrateBootContract()
 	Return True
 EndFunction
@@ -706,7 +1076,12 @@ Int Function _Entry(Int aiId) Global
 EndFunction
 
 Bool Function _Close(Int aiId, Int aiNewState) Global
-	{Moves an open contract to a final state and applies its delta, once.}
+	Return _CloseTyped(aiId, aiNewState, -1)
+EndFunction
+
+Bool Function _CloseTyped(Int aiId, Int aiNewState, Int aiType) Global
+	{Moves an open contract to a final state and applies its delta, once. aiType weighs only a completion (D402); the
+	abandon and expired deltas of the table do not change.}
 	Int entry = _Entry(aiId)
 	If entry <= 0 || entry % 8 != 1
 		Return False
@@ -717,7 +1092,7 @@ Bool Function _Close(Int aiId, Int aiNewState) Global
 	Int band = (entry / 8) % 8
 	Int delta = 0
 	If aiNewState == 2
-		delta = PointsForBand(band)
+		delta = PointsFor(band, aiType)
 		If delta < 0
 			Return False
 		EndIf

@@ -27,6 +27,12 @@ Bool Function IsOfferable()
 	Return ChestRef() && RelicRef() && NoteRef() && DungeonLocation()
 EndFunction
 
+Bool Function LacksTarget()
+	{D264: alias 2 is the chest, never an actor, so an offer that is not offerable does not forbid its place (as D256
+	did for the recovery).}
+	Return False
+EndFunction
+
 Function RelicMoved(ObjectReference akNewContainer)
 	{Called by the Relic alias on each container change.}
 	_withPlayer = akNewContainer && akNewContainer == Game.GetPlayer()

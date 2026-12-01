@@ -43,7 +43,8 @@ Bool Function TryComplete()
         Debug.Trace("[AoT-2b] TryComplete no open contract")
         Return False
     EndIf
-    Bool ok = AoT_Core.CompleteContract(id)
+    ; D402: the bandit camp is a combat contract (point type 0); it pays no gold of ours (D005)
+    Bool ok = AoT_Core.CompleteContractTyped(id, 0)
     Debug.Trace("[AoT-2b] CompleteContract id=" + id + " -> " + ok + " points=" + AoT_Core.GetPoints())
     If ok
         MirrorStage(100)

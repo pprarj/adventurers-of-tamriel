@@ -9,10 +9,11 @@
   Lodestone, transparent around the player) over the four backgrounds, and it does three things: confirm, take another,
   cancel. Nothing changes until confirm; cancel keeps the portrait and the background that were there.
 
-  THE CONTRACT with AoT_Card.psc: AoTOnPortrait (payload in), AoTPortraitAction ("ready-..", "confirm|<background>",
-  "retake", "cancel", "close"), AoTPortraitLog ("ack|..", "photo|..", "alpha|..", "tiles|..", "why|..", "js-error"). Payload keys: p_name, hotkey,
+  THE CONTRACT with AoT_Card.psc: AoTOnPortrait (payload in), AoTPortraitAction ("ready-..", "confirm|<background>|<helmet>",
+  "retake|<helmet>", "cancel", "close"), AoTPortraitLog ("ack|..", "photo|..", "alpha|..", "tiles|..", "why|..", "js-error"). Payload keys: p_name, hotkey,
   p_current (the confirmed file, or empty), p_new (a capture not yet confirmed, or empty), p_bg (the confirmed
-  background, 0 to 3), p_reason (why the last capture was refused, or empty).
+  background, 0 to 3), p_reason (why the last capture was refused, or empty), p_helmet (D317: 0 the portrait is taken
+  without the helmet, 1 with it; changing it takes the portrait again, as "take another").
 
   THE HANDSHAKE is the card's: the page announces itself with AoTPortraitAction("ready-..") as soon as it loads and
   again after every payload; Papyrus asks for the focus only after that. The card key closes nothing here; the
@@ -59,10 +60,19 @@
   #why { left:7px; right:7px; bottom:7px; display:none; padding:10px 14px; box-sizing:border-box; background:#dcc590; border-top:3px solid #8e1e17; color:#8e1e17; font-size:15px; line-height:20px; font-weight:bold; }
   #note { left:470px; top:454px; width:380px; height:36px; overflow:hidden; font-size:13px; font-style:italic; }
   #note.why { color:#8e1e17; font-style:normal; }
-  #buttons { left:50px; right:50px; top:498px; text-align:right; }
+  #buttons { right:50px; top:498px; text-align:right; } /* D317: no left edge, so it does not cover #helm */
   .btn { display:inline-block; margin-left:14px; padding:7px 18px; border:1px solid #4a3220; background:#dcc590; color:#4a3220; font-size:13px; letter-spacing:2px; cursor:pointer; }
   .btn.main { background:#4a3220; color:#dcc590; }
   .btn.off { opacity:0.4; cursor:default; }
+
+  /* D317: the helmet choice, left of the buttons. */
+  #helm { left:50px; top:505px; font-size:13px; letter-spacing:2px; }
+  #helm .hl { margin-right:10px; }
+  .hopt { display:inline-block; margin-right:12px; cursor:pointer; }
+  .hopt .dot { display:inline-block; width:10px; height:10px; margin-right:6px; border:1px solid #4a3220; border-radius:6px; vertical-align:-1px; }
+  .hopt.sel { color:#8e1e17; }
+  .hopt.sel .dot { background:#8e1e17; box-shadow:inset 0 0 0 2px #dcc590; }
+  .hopt.off { opacity:0.4; cursor:default; }
 </style>
 </head>
 <body>
@@ -75,6 +85,7 @@
     <div id="pframe" class="abs"><div id="big" class="shot"></div><div id="why" class="abs"></div></div>
     <div id="tiles" class="abs"></div>
     <div id="note" class="abs"></div>
+    <div id="helm" class="abs cin"><span class="hl">HELMET</span><span id="hoff" class="hopt"><span class="dot"></span>OFF</span><span id="hon" class="hopt"><span class="dot"></span>ON</span></div>
     <div id="buttons" class="abs">
       <span id="bretake" class="btn cin">TAKE ANOTHER</span><span id="bcancel" class="btn cin">CANCEL</span><span id="bconfirm" class="btn main cin">CONFIRM</span>
     </div>
@@ -94,6 +105,7 @@
   var busy = false;    // a button was pressed: nothing more until the next payload
   var photo = "";      // the file drawn now
   var photoState = "none";
+  var helmet = 0;      // D317: 0 the portrait without the helmet, 1 with it (the payload's p_helmet)
 
   function resolve(name) {
     if (typeof window[name] === "function") { return { fn: window[name], via: "direct" }; }
@@ -224,6 +236,8 @@
     byId("bconfirm").className = "btn main cin" + off;
     byId("bcancel").className = "btn cin" + off;
     byId("bretake").className = "btn cin" + off;
+    byId("hoff").className = "hopt" + (helmet === 0 ? " sel" : "") + off;
+    byId("hon").className = "hopt" + (helmet === 1 ? " sel" : "") + off;
   }
 
   function act(word) {
@@ -232,9 +246,17 @@
     draw();
     send("AoTPortraitAction", word);
   }
-  byId("bconfirm").onclick = function () { act("confirm|" + (full ? picked : 0)); };
+  byId("bconfirm").onclick = function () { act("confirm|" + (full ? picked : 0) + "|" + helmet); };
   byId("bcancel").onclick = function () { act("cancel"); };
-  byId("bretake").onclick = function () { act("retake"); };
+  byId("bretake").onclick = function () { act("retake|" + helmet); };
+  // D317: a change of the helmet choice takes the portrait again; the same choice again does nothing
+  function setHelmet(n) {
+    if (busy || n === helmet) { return; }
+    helmet = n;
+    act("retake|" + helmet);
+  }
+  byId("hoff").onclick = function () { setHelmet(0); };
+  byId("hon").onclick = function () { setHelmet(1); };
 
   window.AoTOnPortrait = function (payload) {
     try {
@@ -242,6 +264,7 @@
       var h = parseInt(S["hotkey"], 10); if (h > 0) { hotkey = h; }
       var b = parseInt(S["p_bg"], 10);
       picked = (b >= 0 && b < NAMES.length) ? b : 0;
+      helmet = S["p_helmet"] === "1" ? 1 : 0;
       busy = false;
       fit(); draw();
       byId("stagebox").className = "ready";
@@ -249,7 +272,7 @@
       if (back !== null) { back.fn("ready-" + back.via); }
       send("AoTPortraitLog", "ack|" + String(payload).split("\n").length + "|" + String(payload).length +
         "|shown=" + (photo === "" ? "none" : photo) + "|new=" + (okFile(val("p_new")) ? 1 : 0) + "|bg=" + picked +
-        "|reason=" + (val("p_reason") === "" ? 0 : 1) + "|tiles=" + byId("tiles").getElementsByClassName("tile").length);
+        "|reason=" + (val("p_reason") === "" ? 0 : 1) + "|helmet=" + helmet + "|tiles=" + byId("tiles").getElementsByClassName("tile").length);
     } catch (err) {
       byId("stagebox").className = "";
       send("AoTPortraitLog", "render error: " + err.message);

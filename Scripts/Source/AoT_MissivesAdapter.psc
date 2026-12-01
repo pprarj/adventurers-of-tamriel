@@ -68,6 +68,8 @@ Function PollOffers()
             StorageUtil.FormListRemoveAt(None, "aot_missives_offer", i)
         elseif q.IsStageDone(20)
             int band = StorageUtil.GetIntValue(q, "aot_offer_band", 0)
+            ; D444: the quest of an older contract, taken again before the polling saw the first run end
+            SettleQuest(q)
             int id = AoT_Core.OpenContract(q, band)
             Debug.Trace("[AoT-Missives] poll Open q=" + q + " band=" + band + " id=" + id)
             if id > 0
@@ -97,24 +99,132 @@ Function PollOpenContracts()
         int id = StorageUtil.IntListGet(None, "aot_open", i)
         Quest q = StorageUtil.GetFormValue(None, "aot_missives_q" + id, None) as Quest
         if q
-            if q.IsStageDone(100)
-                bool ok = AoT_Core.CompleteContract(id)
-                Debug.Trace("[AoT-Missives] poll Complete id=" + id + " q=" + q + " ok=" + ok)
-            elseif q.IsStageDone(103)
-                bool ok2 = AoT_Core.ExpireContract(id)
-                Debug.Trace("[AoT-Missives] poll Expire id=" + id + " q=" + q + " ok=" + ok2)
-            elseif q.IsStageDone(105)
-                bool ok3 = AoT_Core.ExpireContract(id)
-                Debug.Trace("[AoT-Missives] poll Fail id=" + id + " q=" + q + " ok=" + ok3)
-            elseif q.IsStageDone(110)
-                bool ok4 = AoT_Core.VoidContract(id)
-                Debug.Trace("[AoT-Missives] poll Void id=" + id + " q=" + q + " ok=" + ok4)
-            endif
+            SettleContract(id, q)
         endif
         i -= 1
     endwhile
     float dt = Utility.GetCurrentRealTime() - t0
     Debug.Trace("[AoT-Missives] poll " + count + " open in " + dt + "s")
+EndFunction
+
+Function SettleContract(int aiId, Quest akQuest)
+    {One open Missives contract: closes it by the stage its quest reached. D444: the quest that reached none of them and no
+    longer serves this contract (RunEnded) closes it void, with no points and no loss.}
+    if akQuest.IsStageDone(100)
+        int ptype = MissiveType(akQuest)
+        bool ok = AoT_Core.CompleteContractTyped(aiId, ptype)
+        Debug.Trace("[AoT-Missives] poll Complete id=" + aiId + " q=" + akQuest + " ok=" + ok)
+        if ok
+            AoT_Core.LogDelivery(aiId, -1, AoT_Core.ContractBand(aiId), "paid-by-missives", ptype)
+        endif
+    elseif akQuest.IsStageDone(103)
+        bool ok2 = AoT_Core.ExpireContract(aiId)
+        Debug.Trace("[AoT-Missives] poll Expire id=" + aiId + " q=" + akQuest + " ok=" + ok2)
+    elseif akQuest.IsStageDone(105)
+        bool ok3 = AoT_Core.ExpireContract(aiId)
+        Debug.Trace("[AoT-Missives] poll Fail id=" + aiId + " q=" + akQuest + " ok=" + ok3)
+    elseif akQuest.IsStageDone(110)
+        bool ok4 = AoT_Core.VoidContract(aiId)
+        Debug.Trace("[AoT-Missives] poll Void id=" + aiId + " q=" + akQuest + " ok=" + ok4)
+    else
+        String why = RunEnded(aiId, akQuest)
+        if why != ""
+            ; looked at twice, so a quest on its way (stopping, starting, its stage being written) is left alone
+            Utility.Wait(0.5)
+            if why == RunEnded(aiId, akQuest) && !akQuest.IsStageDone(100) && !akQuest.IsStageDone(103) && !akQuest.IsStageDone(105)
+                bool ok5 = AoT_Core.VoidContract(aiId)
+                Debug.Trace("[AoT-Missives] poll Void id=" + aiId + " q=" + akQuest + " why=" + why + " ok=" + ok5)
+            endif
+        endif
+    endif
+EndFunction
+
+String Function RunEnded(int aiId, Quest akQuest)
+    {D444: why the quest no longer serves this contract, "" while it does. A contract opens at stage 20 (the note taken) and
+    the engine clears the stages only when the quest starts again, so: stopped with no closing stage; running without stage
+    20 (started again as another offer); or running with stage 20 and another note than the one this contract was opened
+    with (another offer, taken). The note is compared only when both are known: a contract opened before the key existed,
+    or a quest without the alias, keeps the first two. A quest that is starting or stopping answers "".}
+    if akQuest.IsStarting() || akQuest.IsStopping()
+        return ""
+    endif
+    if !akQuest.IsRunning()
+        return "stopped"
+    endif
+    if !akQuest.IsStageDone(20)
+        return "restarted"
+    endif
+    ObjectReference mine = StorageUtil.GetFormValue(None, "aot_missives_note" + aiId, None) as ObjectReference
+    ObjectReference now = NoteOf(akQuest)
+    if mine && now && mine != now
+        return "other note"
+    endif
+    return ""
+EndFunction
+
+Bool Function SettleQuest(Quest akQuest)
+    {D445: before the board starts this quest again: the open contract it still holds in the ledger is settled first. True
+    when none is left open, so the quest is free for a new offer.}
+    int id = AoT_Core.FindOpenContract(akQuest)
+    if id == 0
+        return true
+    endif
+    if StorageUtil.GetFormValue(None, "aot_missives_q" + id, None) as Quest == akQuest
+        SettleContract(id, akQuest)
+    endif
+    bool freed = AoT_Core.FindOpenContract(akQuest) == 0
+    Debug.Trace("[AoT-Missives] settle before a new offer id=" + id + " q=" + akQuest + " free=" + freed)
+    return freed
+EndFunction
+
+ObjectReference Function NoteOf(Quest akQuest) Global
+    {The note of a Missives quest (alias "Missive"); None when it has no such alias.}
+    ReferenceAlias ali = akQuest.GetAliasByName("Missive") as ReferenceAlias
+    if ali
+        return ali.GetReference()
+    endif
+    return None
+EndFunction
+
+; -- Fase 18 etapa 19 (D406): the family of a missive is the name of the script on its quest (_M_QuestKillScript,
+; _M_QuestCourierScript, the Voice and Quest Expansion's _ME_ scripts, MMH_RewardScript, _CTB_MissivesKill...), read by
+; PO3 (GetScriptsAttachedToForm), so no record or type of theirs is named in code. The table maps each name to a point
+; type (aot_missive_family, aot_missive_family_type); a name ending in * matches by prefix. An unknown family weighs as
+; type 8 (weight 1 by default), with one line in the log.
+
+Int Function MissiveType(Quest akQuest)
+    if akQuest == None
+        return 8
+    endif
+    String path = AoT_Core.TablePath()
+    String[] scripts = PO3_SKSEFunctions.GetScriptsAttachedToForm(akQuest)
+    int nf = JsonUtil.StringListCount(path, "aot_missive_family")
+    int s = 0
+    String seen = ""
+    while scripts && s < scripts.Length
+        String nm = scripts[s]
+        seen += nm + " "
+        int f = 0
+        while f < nf
+            String fam = JsonUtil.StringListGet(path, "aot_missive_family", f)
+            if FamilyMatches(nm, fam) && JsonUtil.IntListCount(path, "aot_missive_family_type") > f
+                return JsonUtil.IntListGet(path, "aot_missive_family_type", f)
+            endif
+            f += 1
+        endwhile
+        s += 1
+    endwhile
+    Debug.Trace("[AoT] missive family unknown q=" + akQuest + " scripts=[" + seen + "] -> type 8 weight " + AoT_Core.PointWeight(8))
+    return 8
+EndFunction
+
+Bool Function FamilyMatches(String asName, String asFamily) Global
+    {Papyrus compares strings without case. "X*" matches every name that starts with X.}
+    int n = StringUtil.GetLength(asFamily)
+    if n > 1 && StringUtil.Substring(asFamily, n - 1, 1) == "*"
+        return StringUtil.Substring(asName, 0, n - 1) == StringUtil.Substring(asFamily, 0, n - 1)
+    endif
+    return asName == asFamily
 EndFunction
 
 ; -- Fase 14 etapa 2 (R1, caminho 1): a Missives quest turned in to the Steward or the Jarl (an alias named "Steward",
@@ -247,6 +357,13 @@ Function RegisterContractQuest(int aiId, Quest akQuest)
     {Remembers which quest a ledger id belongs to, for the polling.}
     if aiId > 0 && akQuest
         StorageUtil.SetFormValue(None, "aot_missives_q" + aiId, akQuest)
+        ; D444: the note that opened this contract tells its run from a later one of the same quest; D441: its name is the
+        ; title of the contract in the abandon list
+        ObjectReference note = NoteOf(akQuest)
+        if note && !StorageUtil.HasFormValue(None, "aot_missives_note" + aiId)
+            StorageUtil.SetFormValue(None, "aot_missives_note" + aiId, note)
+            StorageUtil.SetStringValue(None, "aot_missives_title" + aiId, AoT_Attendant.ShortTitle(note.GetDisplayName()))
+        endif
         Debug.Trace("[AoT-Missives] register id=" + aiId + " q=" + akQuest)
     endif
 EndFunction

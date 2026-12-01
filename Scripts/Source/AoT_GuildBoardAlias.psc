@@ -33,6 +33,10 @@ FormList MissHigh
 FormList MissVeryHigh
 FormList _ourA
 FormList _ourS
+; Fase 18 etapa 6 (D252): the lists of the missions plugin per band, read by the id in missions.json
+FormList[] _misList
+; Fase 18 etapa 7b (D265): the second list of each band, for missions appended after etapa 9 (aot_mis_band_flst2)
+FormList[] _misList2
 Bool _busy = False
 
 ; per refresh (D042): what was offered and what failed to start, our side and Missives side
@@ -46,6 +50,10 @@ Int _nMissSkip = 0
 Quest[] _retired
 Int _nRetired = 0
 Bool _steal = False
+; Fase 18 etapa 18 (D396, D397): the hall of this refresh, and the first installed plugin of the list of external
+; boards (Config boards.json, aot_external_boards); "" when none is installed
+Int _hall = -1
+String _external = ""
 
 ; Fase 14 etapa 2: the board is filled while the player is in the hall (RequestRefresh, from the hall tick), so it
 ; is full before anyone activates it, and the container opens once, after any refresh in flight.
@@ -190,6 +198,17 @@ Function Refresh(ObjectReference akBoard)
 	StorageUtil.SetIntValue(akBoard, "aot_board_epoch", StorageUtil.GetIntValue(None, "aot_board_epoch", 0))
 	Int hall = AoT_Exam.HallIndexOfPlayer()
 	Debug.Trace("[AoT-F9] board refresh " + akBoard + " hall=" + hall + " rank=" + AoT_Core.GetRank() + " missives=" + ResolveMissives(hall) + " side=" + MissivesSide)
+	_hall = hall
+	_external = ExternalBoard()
+	If !MissivesSide
+		; D396: with an external board installed the board offers only the contracts of its own hold; without one the
+		; contracts of other holds fill what this hold leaves empty (D042), and their notes name the hold (D397)
+		If _external != ""
+			AoT_Core.Log("[AoT] Board: refresh " + akBoard + " hall=" + hall + " external board " + _external + " installed, own hold only")
+		Else
+			AoT_Core.Log("[AoT] Board: refresh " + akBoard + " hall=" + hall + " no external board installed, other holds fill the empty slots")
+		EndIf
+	EndIf
 	_offered = new Quest[64]
 	_nOffered = 0
 	_failed = new Quest[64]
@@ -210,6 +229,30 @@ Function Refresh(ObjectReference akBoard)
 		OfferEmergency(akBoard, hall)
 	EndIf
 	Debug.Trace("[AoT-F9] board done " + akBoard + " offered=" + _nOffered + " failed=" + _nFailed + " items=" + akBoard.GetNumItems())
+EndFunction
+
+String Function BoardsPath() Global
+	{Fase 18 etapa 18 (D396): JsonUtil path of the list of external boards.}
+	Return "../../../Config/AdventurersOfTamriel/boards"
+EndFunction
+
+String Function ExternalBoard()
+	{D396: the first plugin of aot_external_boards that is installed, "" when none is (or the list is missing). The list
+	is data: a board of another mod joins it without a new build.}
+	String path = BoardsPath()
+	If !JsonUtil.JsonExists(path)
+		Return ""
+	EndIf
+	Int n = JsonUtil.StringListCount(path, "aot_external_boards")
+	Int i = 0
+	While i < n
+		String plug = JsonUtil.StringListGet(path, "aot_external_boards", i)
+		If plug != "" && Game.IsPluginInstalled(plug)
+			Return plug
+		EndIf
+		i += 1
+	EndWhile
+	Return ""
 EndFunction
 
 Bool Function InList(Quest[] akList, Int aiCount, Quest akQuest)
@@ -327,6 +370,69 @@ FormList Function OurList(Int aiBand)
 	Return None
 EndFunction
 
+FormList Function MisList(Int aiBand)
+	{Fase 18 etapa 6 (D252): the missions plugin list of a band (aot_mis_band_flst in missions.json). None without the
+	plugin, or for a band with no mission. A band joins its mission list to ours in the draw, one item one chance.}
+	If aiBand < 0 || aiBand > 5
+		Return None
+	EndIf
+	If _misList.Length < 6
+		_misList = new FormList[6]
+	EndIf
+	If !_misList[aiBand]
+		_misList[aiBand] = ReadMisList("aot_mis_band_flst", aiBand)
+	EndIf
+	Return _misList[aiBand]
+EndFunction
+
+FormList Function MisList2(Int aiBand)
+	{Fase 18 etapa 7b (D265): the second missions plugin list of a band (aot_mis_band_flst2), for the missions appended
+	after etapa 9, so the first list keeps its records. None without the key or for a band with no such mission.}
+	If aiBand < 0 || aiBand > 5
+		Return None
+	EndIf
+	If _misList2.Length < 6
+		_misList2 = new FormList[6]
+	EndIf
+	If !_misList2[aiBand]
+		_misList2[aiBand] = ReadMisList("aot_mis_band_flst2", aiBand)
+	EndIf
+	Return _misList2[aiBand]
+EndFunction
+
+FormList Function ReadMisList(String asKey, Int aiBand)
+	{The list of band aiBand under asKey of missions.json, from the missions plugin.}
+	String plug = AoT_ContractsCtl.MissionsPluginName()
+	String path = AoT_ContractsCtl.MissionsPath()
+	If Game.IsPluginInstalled(plug) && JsonUtil.IntListCount(path, asKey) > aiBand
+		Int lid = JsonUtil.IntListGet(path, asKey, aiBand)
+		If lid > 0
+			Return Game.GetFormFromFile(lid, plug) as FormList
+		EndIf
+	EndIf
+	Return None
+EndFunction
+
+Int Function OwnListCount()
+	{How many indexes OwnListAt answers.}
+	Return 20
+EndFunction
+
+FormList Function OwnListAt(Int k)
+	{Every list of ours by one index, for the scans of the board: 0 to 5 the bands, 6 situation, 7 emergency, 8 to 13 the
+	mission lists of bands 0 to 5 (Fase 18 etapa 6, D252), 14 to 19 their second lists (Fase 18 etapa 7b, D265).}
+	If k < 6
+		Return OurList(k)
+	ElseIf k == 6
+		Return OurSituation
+	ElseIf k == 7
+		Return OurEmergency
+	ElseIf k < 14
+		Return MisList(k - 8)
+	EndIf
+	Return MisList2(k - 14)
+EndFunction
+
 Bool Function BandFree(Int aiBand)
 	{D047: no fee in the table (fee <= 0) opens the band without a payment (A and S today). A
 	missing fee entry is a table error and keeps the band closed.}
@@ -364,42 +470,59 @@ FormList Function MissList(Int aiBand)
 	Return None
 EndFunction
 
-Int Function Collect(FormList akList, Int aiHall, Quest[] akOut, Bool abAnyHoldFallback, ObjectReference akBoard = None)
+Int Function Collect(FormList akList, Int aiHall, Quest[] akOut, Bool abAnyHoldFallback, ObjectReference akBoard = None, FormList akList2 = None, FormList akList3 = None)
 	{Fills akOut with the first tier that has candidates, skipping what failed or was offered in
 	this refresh (D042): 1 the free quests of this hall; with abAnyHoldFallback, 2 the untaken
 	offers of this hall sitting on another board (akBoard given), 3 the free quests of every hall,
-	4 the untaken offers of every hall on another board. _steal tells a tier 2 or 4 answer.}
+	4 the untaken offers of every hall on another board. _steal tells a tier 2 or 4 answer.
+	Fase 18 etapa 6 (D252): akList2, the mission list of the same band, joins each tier; Fase 18 etapa 7b (D265): akList3,
+	its second list, too.
+	Fase 18 etapa 18 (D396): tier 2 is this hall's own and no longer waits for abAnyHoldFallback; only tiers 3 and 4,
+	the other holds, do.}
 	_steal = False
 	Int n = 0
-	If !akList
+	If !akList && !akList2 && !akList3
 		Return 0
 	EndIf
-	Int size = akList.GetSize()
 	Int tier = 1
 	While tier <= 4 && n == 0
 		Bool moving = tier == 2 || tier == 4
-		If (tier == 1 || abAnyHoldFallback) && (!moving || akBoard)
-			Int i = 0
-			While i < size && n < akOut.Length
-				AoT_Contract c = akList.GetAt(i) as AoT_Contract
-				If c && (tier >= 3 || c.HoldIndex == aiHall) && !SkipThisRefresh(c as Quest)
-					If moving
-						If IsUntakenElsewhere(c, akBoard)
-							akOut[n] = c as Quest
-							n += 1
-						EndIf
-					ElseIf !c.IsRunning()
-						akOut[n] = c as Quest
-						n += 1
-					EndIf
-				EndIf
-				i += 1
-			EndWhile
+		If (tier <= 2 || abAnyHoldFallback) && (!moving || akBoard)
+			n = CollectTier(akList, tier, aiHall, akOut, n, akBoard)
+			n = CollectTier(akList2, tier, aiHall, akOut, n, akBoard)
+			n = CollectTier(akList3, tier, aiHall, akOut, n, akBoard)
 			If n > 0 && moving
 				_steal = True
 			EndIf
 		EndIf
 		tier += 1
+	EndWhile
+	Return n
+EndFunction
+
+Int Function CollectTier(FormList akList, Int aiTier, Int aiHall, Quest[] akOut, Int aiN, ObjectReference akBoard)
+	{One list of one tier of Collect; returns the new count.}
+	If !akList
+		Return aiN
+	EndIf
+	Bool moving = aiTier == 2 || aiTier == 4
+	Int n = aiN
+	Int size = akList.GetSize()
+	Int i = 0
+	While i < size && n < akOut.Length
+		AoT_Contract c = akList.GetAt(i) as AoT_Contract
+		If c && (aiTier >= 3 || c.HoldIndex == aiHall) && !SkipThisRefresh(c as Quest)
+			If moving
+				If IsUntakenElsewhere(c, akBoard)
+					akOut[n] = c as Quest
+					n += 1
+				EndIf
+			ElseIf !c.IsRunning()
+				akOut[n] = c as Quest
+				n += 1
+			EndIf
+		EndIf
+		i += 1
 	EndWhile
 	Return n
 EndFunction
@@ -416,15 +539,8 @@ EndFunction
 Function RetireOwn(ObjectReference akBoard)
 	{Yesterday's offers on this board that nobody took leave it.}
 	Int k = 0
-	While k < 8
-		FormList L = None
-		If k < 6
-			L = OurList(k)
-		ElseIf k == 6
-			L = OurSituation
-		Else
-			L = OurEmergency
-		EndIf
+	While k < OwnListCount()
+		FormList L = OwnListAt(k)
 		If L
 			Int size = L.GetSize()
 			Int i = 0
@@ -530,8 +646,14 @@ Bool Function StartOwn(Quest akQuest, ObjectReference akBoard, String asWhy, Boo
 		MarkFailed(akQuest)
 		Return False
 	EndIf
+	If AoT_Core.FindOpenContract(akQuest) > 0
+		Debug.Trace("[AoT-F9] not offered " + akQuest + ": an open contract holds it")
+		MarkFailed(akQuest)
+		Return False
+	EndIf
 	StorageUtil.SetFormValue(akQuest, "aot_offer_board", akBoard)
-	If !akQuest.Start()
+	Bool startedOk = akQuest.Start()
+	If !startedOk
 		; D145: the engine empties the aliases of a refused Start(), so the place is not read from the Dungeon alias; the
 		; places it could have taken are rebuilt and tried (D137 read the alias and never forbade anything, f17e3c1r2)
 		Debug.Trace("[AoT-F9] start failed " + akQuest + " (" + asWhy + ")")
@@ -543,15 +665,28 @@ Bool Function StartOwn(Quest akQuest, ObjectReference akBoard, String asWhy, Boo
 	If !c.IsOfferable() || akBoard.GetItemCount(note.GetBaseObject()) < 1
 		Debug.Trace("[AoT-F9] not offerable " + akQuest + " dungeon=" + c.DungeonLocation() + " target=" + c.TargetActor() + " note=" + note)
 		; D137: a running quest with a place but no Boss: the Boss is disabled (a dead one is still a ref) - forbid the place
-		If c.DungeonLocation() && !c.TargetActor()
+		If c.LacksTarget()
 			AoT_ContractsCtl.ForbidLocation(c.DungeonLocation(), "Boss not filled, offer retired")
 		EndIf
 		c.Retire()
 		MarkFailed(akQuest)
 		Return False
 	EndIf
+	; Fase 18 etapa 8b (D279): never the place of an NPC request; the place is not forbidden, the request ends
+	If AoT_MissionPlace.HeldByOther(akQuest, c.DungeonLocation(), "aot_held_req")
+		Debug.Trace("[AoT-F18] not offered " + akQuest + ": a request holds " + c.DungeonLocation())
+		c.Retire()
+		MarkFailed(akQuest)
+		Return False
+	EndIf
+	AoT_MissionPlace.Hold(akQuest, "aot_held_board")
 	MarkOffered(akQuest)
-	LabelNote(akQuest, note, c.Band, abAbove)
+	; D397: a contract of another hold names that hold on its note
+	Int away = -1
+	If _hall >= 0 && c.HoldIndex != _hall
+		away = c.HoldIndex
+	EndIf
+	LabelNote(akQuest, note, c.Band, abAbove, away)
 	Debug.Trace("[AoT-F9] offer " + akQuest + " " + asWhy + " band=" + c.Band + " hold=" + c.HoldIndex + " dungeon=" + c.DungeonLocation() + " target=" + c.TargetActor())
 	Return True
 EndFunction
@@ -585,6 +720,7 @@ Function OfferContracts(ObjectReference akBoard, Int aiHall)
 			band = DrawBand(rank)
 		EndIf
 		If band < 0
+			; D226: no band of the rank is open (all dry or unpaid): the slots left stay empty
 			Return
 		EndIf
 		Quest q = PickFromBand(band, akBoard, aiHall, aboveKind > 0)
@@ -600,6 +736,8 @@ Function OfferContracts(ObjectReference akBoard, Int aiHall)
 		Else
 			Debug.Trace("[AoT-F10] band " + band + " empty in this refresh, out of the draw")
 			_bandDry[band] = True
+			; D226: the drawn band had no candidate; the next draw falls to the other open bands of the rank, or the slot stays
+			; empty when none is left
 			If aboveKind == 1
 				aboveOne += 1
 			ElseIf aboveKind == 2
@@ -617,7 +755,8 @@ Quest Function PickFromBand(Int aiBand, ObjectReference akBoard, Int aiHall, Boo
 	Int guard = 0
 	While guard < 64
 		guard += 1
-		Int nOurs = Collect(OurList(aiBand), aiHall, cand, True, akBoard)
+		; D396: other holds only when no external board is installed
+		Int nOurs = Collect(OurList(aiBand), aiHall, cand, _external == "", akBoard, MisList(aiBand), MisList2(aiBand))
 		Bool steal = _steal
 		If nOurs == 0
 			Return None
@@ -736,6 +875,15 @@ Int Function TryStartMissive(Quest akQuest, ObjectReference akBoard)
 		RetireMissive(akQuest, akBoard)
 		Return 0
 	EndIf
+	; D445: a quest that still holds an open contract in the ledger is settled first, and not offered while it stays open
+	If AoT_Core.FindOpenContract(akQuest) > 0
+		AoT_MissivesAdapter ma = AoT_Attendant.MissivesAdapter()
+		If !ma || !ma.SettleQuest(akQuest)
+			Debug.Trace("[AoT-F14] missives not offered " + akQuest + ": an open contract holds it")
+			MarkFailed(akQuest)
+			Return 0
+		EndIf
+	EndIf
 	If !akQuest.Start()
 		Debug.Trace("[AoT-F14] missives start failed " + akQuest + " formid=" + akQuest.GetFormID())
 		MarkFailed(akQuest)
@@ -755,11 +903,13 @@ Int Function TryStartMissive(Quest akQuest, ObjectReference akBoard)
 	Return 0
 EndFunction
 
-Function LabelNote(Quest akQuest, ObjectReference akNote, Int aiBand, Bool abAbove)
+Function LabelNote(Quest akQuest, ObjectReference akNote, Int aiBand, Bool abAbove, Int aiAwayHold = -1)
 	{Fase 14 etapa 4 (D085, D084): every board note, ours and of Missives, carries its band, " [Band F]" to " [Band A]"
 	(band 0 to 5), and " [Above Rank]" after it when the band is above the rank (D005). The name is first cut back to its
 	plain part, so a note labelled before (a kept Missives offer, D083) ends with one label, and loses an [Above Rank]
-	mark its band no longer earns. One log line per labelled note, for the test to read the name without the menu.}
+	mark its band no longer earns. One log line per labelled note, for the test to read the name without the menu.
+	Fase 18 etapa 18 (D397): aiAwayHold, the hold of a contract offered on the board of another hold, adds " [Near <hold>]"
+	(the hold's name in the table of halls) after the other labels, and the cut takes it off too.}
 	If !akNote || aiBand < 0 || aiBand > AoT_Core.MaxBand()
 		Debug.Trace("[AoT-F14] note label skipped q=" + akQuest + " band=" + aiBand + " note=" + akNote)
 		Return
@@ -770,12 +920,22 @@ Function LabelNote(Quest akQuest, ObjectReference akNote, Int aiBand, Bool abAbo
 	If at >= 0 && (cut < 0 || at < cut)
 		cut = at
 	EndIf
+	at = StringUtil.Find(nm, " [Near ")
+	If at >= 0 && (cut < 0 || at < cut)
+		cut = at
+	EndIf
 	If cut > 0
 		nm = StringUtil.Substring(nm, 0, cut)
 	EndIf
 	String newName = nm + " [Band " + StringUtil.Substring("FEDCBA", aiBand, 1) + "]"
 	If abAbove
 		newName += " [Above Rank]"
+	EndIf
+	If aiAwayHold >= 0
+		String hold = JsonUtil.StringListGet(AoT_Attendant.HallsPath(), "aot_hall_holds", aiAwayHold)
+		If hold != ""
+			newName += " [Near " + hold + "]"
+		EndIf
 	EndIf
 	If !akNote.SetDisplayName(newName, True)
 		Debug.Trace("[AoT-F14] note label SetDisplayName failed q=" + akQuest + " note=" + akNote)
@@ -867,15 +1027,8 @@ Quest Function TestTakeNote(Int aiKind)
 	ObjectReference note = None
 	If board && aiKind == 0
 		Int k = 0
-		While k < 8 && !q
-			FormList L = None
-			If k < 6
-				L = OurList(k)
-			ElseIf k == 6
-				L = OurSituation
-			Else
-				L = OurEmergency
-			EndIf
+		While k < OwnListCount() && !q
+			FormList L = OwnListAt(k)
 			If L
 				Int i = 0
 				While i < L.GetSize() && !q
@@ -995,7 +1148,8 @@ Function OfferEmergency(ObjectReference akBoard, Int aiHall)
 		Return
 	EndIf
 	Quest[] cand = new Quest[64]
-	Int n = Collect(OurEmergency, aiHall, cand, True)
+	; D396: the call too keeps to the hold of the hall when an external board is installed
+	Int n = Collect(OurEmergency, aiHall, cand, _external == "")
 	Int tries = 4
 	While n > 0 && tries > 0
 		tries -= 1

@@ -105,6 +105,17 @@ Float Property MinTanH = 0.28 AutoReadOnly
 ; one did not read the card in the hand (one opening of F17e9c8 read the card node 570 units ahead of the eye).
 Int Property MeasureTries = 4 AutoReadOnly
 Float Property MeasureGap = 0.1 AutoReadOnly
+; D395 (Fase 18 etapa 18): a key pressed on the run gives a reading with the eye 9.8 units from the card and a face of
+; 2.3 x 1.6 tangents, where every standing reading had 27.2 units and about 0.81 x 0.56 (one opening of 1.4.0 round 1):
+; the first person eye has not come back from the run when the clip is ready, and the page drew a card that filled the
+; screen. A reading whose eye is outside MinEyeDist..MaxEyeDist of the card (times the player's scale), or whose face
+; is over MaxTanW x MaxTanH, fails like D186, and while the eye is settling the reading is taken again up to SettleTries
+; times (MeasureGap s apart) instead of MeasureTries.
+Float Property MinEyeDist = 20.0 AutoReadOnly
+Float Property MaxEyeDist = 34.0 AutoReadOnly
+Float Property MaxTanW = 1.2 AutoReadOnly
+Float Property MaxTanH = 0.84 AutoReadOnly
+Int Property SettleTries = 15 AutoReadOnly
 ; How long to wait for a drawn weapon to go away, and for the camera to reach first person.
 Float Property SheatheSeconds    = 3.0 AutoReadOnly
 Float Property CameraSeconds     = 1.0 AutoReadOnly
@@ -152,6 +163,9 @@ String _placedNode = ""
 Float[] _placedAt
 Float[] _placedRot
 Float[] _placedEye
+; D395: the eye's distance to the card at the last reading, and whether that reading failed on a settling eye
+Float _placedDist = 0.0
+Bool _placedSettling = False
 Float _placedFov = 0.0
 Float _placedYaw = 0.0
 Float _placedPitch = 0.0
@@ -208,6 +222,8 @@ Bool _pBusy          = False
 ; The file of the capture not yet confirmed ("" none), and the reason of the last refusal ("" none).
 String _pNew    = ""
 String _pReason = ""
+; D317: the page's helmet choice for THIS opening (0 off, 1 on); read from AoT_Portrait at the press, kept on confirm.
+Int _pHelmet = 0
 ; D165: the card key found no confirmed portrait and opened this page instead. Its confirm opens the card; any other
 ; close of the page drops it, and the next press of the card key comes back here.
 Bool _cardAfter = False
@@ -869,7 +885,7 @@ Function MeasureAgain()
 	_placedTries = 0
 	_placedMisses = ""
 	_placedBy = ""
-	While _placedTries < MeasureTries
+	While _placedTries < MeasureTries || (_placedSettling && _placedTries < SettleTries)
 		If _placedTries > 0
 			Utility.Wait(MeasureGap)
 			If _anim != 2 || !_wanted
@@ -934,6 +950,8 @@ Function MeasureCard()
 	read here, before the view opens. D184: once per opening, at the Ready, with the camera held still since the key.}
 	_quad = ""
 	_placedWhy = ""
+	_placedSettling = False
+	_placedDist = 0.0
 	_placedAt = new Float[3]
 	_placedRot = new Float[9]
 	_placedEye = new Float[3]
@@ -953,6 +971,21 @@ Function MeasureCard()
 	EndIf
 	_placedYaw = p.GetAngleZ()
 	_placedPitch = p.GetAngleX()
+	If _placedWhy == ""
+		; D395: the eye of a player still coming back from the run is far closer to the card than the hand holds it
+		Float ex = _placedAt[0] - _placedEye[0]
+		Float ey = _placedAt[1] - _placedEye[1]
+		Float ez = _placedAt[2] - _placedEye[2]
+		_placedDist = Math.Sqrt(ex * ex + ey * ey + ez * ez)
+		Float sc = p.GetScale()
+		If sc <= 0.0
+			sc = 1.0
+		EndIf
+		If _placedDist < MinEyeDist * sc || _placedDist > MaxEyeDist * sc
+			_placedWhy = "eye " + _placedDist + " from the card"
+			_placedSettling = True
+		EndIf
+	EndIf
 	If _placedWhy == "" && (_placedFov < 20.0 || _placedFov > 150.0)
 		_placedWhy = "fov " + _placedFov
 	EndIf
@@ -1008,6 +1041,10 @@ Function MeasureCard()
 		Float down = (tan[1] - tan[7] + tan[3] - tan[5]) / 2.0
 		If across < MinTanW || down < MinTanH
 			_placedWhy = "card too small or turned over, " + across + " x " + down
+		ElseIf across > MaxTanW || down > MaxTanH
+			; D395: the face of a card read with the eye still settling
+			_placedWhy = "card too large, " + across + " x " + down
+			_placedSettling = True
 		EndIf
 	EndIf
 	If _placedWhy == ""
@@ -1043,7 +1080,7 @@ Function TellPlaced()
 	t += rot[4] + "," + rot[5] + "," + rot[6] + "," + rot[7] + "," + rot[8] + " eyeRot=" + eyeRot[0] + "," + eyeRot[1]
 	t += "," + eyeRot[2] + "," + eyeRot[3] + "," + eyeRot[4] + "," + eyeRot[5] + "," + eyeRot[6] + "," + eyeRot[7] + ","
 	t += eyeRot[8]
-	t += " misses=" + _placedMisses
+	t += " misses=" + _placedMisses + " dist=" + _placedDist
 	Debug.Trace(t)
 EndFunction
 
@@ -1326,6 +1363,8 @@ Function NewLoad()
 	{From the settings quest at every load (AoT_MCM.OnGameReload): a save from before 1.3 never registered the portrait
 	key, and a capture never spans a load.}
 	_pBusy = False
+	; D316: a save taken with the head slots off (the list is in the save) gets them back at its load
+	AoT_Portrait.HelmetBack("load")
 	; D184: a save taken with the card in the hand keeps the controls taken (the game saves them): given back here
 	If _locked
 		_lockAt = 0.0
@@ -1443,6 +1482,7 @@ Function PortraitPressed()
 	EndIf
 	_pNew = ""
 	_pReason = ""
+	_pHelmet = AoT_Portrait.HelmetSetting()
 	If AoT_Portrait.ConfirmedFile() == ""
 		PortraitTake()
 	EndIf
@@ -1455,7 +1495,7 @@ Function PortraitTake()
 	_pBusy = True
 	Int cam = Game.GetCameraState()
 	Float t0 = Utility.GetCurrentRealTime()
-	String got = AoT_Portrait.Take()
+	String got = AoT_Portrait.Take(_pHelmet)
 	If got != ""
 		_pNew = got
 		_pReason = ""
@@ -1465,7 +1505,7 @@ Function PortraitTake()
 	EndIf
 	_pBusy = False
 	; Always on: one line per capture, the line the bench reads
-	Debug.Trace("[AoT] Portrait: take " + got + " camera=" + cam + " slot=" + AoT_Portrait.PendingSlot() + " in " + (Utility.GetCurrentRealTime() - t0) + " s")
+	Debug.Trace("[AoT] Portrait: take " + got + " camera=" + cam + " slot=" + AoT_Portrait.PendingSlot() + " helmet=" + _pHelmet + " in " + (Utility.GetCurrentRealTime() - t0) + " s")
 EndFunction
 
 Function OpenPortraitPage()
@@ -1489,6 +1529,8 @@ Function OpenPortraitPage()
 	If !Lodestone.WebUICreateView(PViewId, PViewPath)
 		_pPending = False
 		_pWanted = False
+		; D316: the capture before the page may have taken the head slots off
+		AoT_Portrait.HelmetBack("view refused")
 		Debug.Trace("[AoT] Portrait: WebUICreateView refused " + PViewPath)
 		Debug.Notification("The portrait page could not open.")
 		Return
@@ -1526,6 +1568,7 @@ Function PortraitOpenNow()
 	text += "p_new|" + _pNew + eol
 	text += "p_bg|" + AoT_Portrait.Background() + eol
 	text += "p_reason|" + _pReason + eol
+	text += "p_helmet|" + _pHelmet + eol
 	; Always on: one per opening, so a bench can replay what the page was given
 	Debug.Trace("[AoT] Portrait: payload " + PapyrusUtil.StringJoin(PapyrusUtil.StringSplit(text, eol), " ~ "))
 	Lodestone.WebUICall(PViewId, FnPortrait, text)
@@ -1566,14 +1609,26 @@ Function PortraitAction(String asAction)
 	If !_pVisible
 		Return
 	EndIf
+	; D317: "confirm|<background>|<helmet>" and "retake|<helmet>"; the helmet part is optional (a bench from before 1.4)
+	String[] parts = PapyrusUtil.StringSplit(asAction, "|")
 	If StringUtil.Find(asAction, "confirm|") == 0
-		AoT_Portrait.Confirm(_pNew, StringUtil.Substring(asAction, 8) as Int)
+		If parts.Length > 2
+			_pHelmet = HelmetWord(parts[2])
+		EndIf
+		Int bg = 0
+		If parts.Length > 1
+			bg = parts[1] as Int
+		EndIf
+		AoT_Portrait.Confirm(_pNew, bg, _pHelmet)
 		; D165: any confirm, from either key, ends the card key's detour to this page
 		StorageUtil.SetIntValue(None, PConfirmedKey, 1)
-		Debug.Trace("[AoT] Portrait: confirmed new=" + _pNew + " bg=" + AoT_Portrait.Background() + " slot=" + AoT_Portrait.ConfirmedSlot() + " file=" + AoT_Portrait.ConfirmedFile())
+		Debug.Trace("[AoT] Portrait: confirmed new=" + _pNew + " bg=" + AoT_Portrait.Background() + " helmet=" + AoT_Portrait.HelmetSetting() + " slot=" + AoT_Portrait.ConfirmedSlot() + " file=" + AoT_Portrait.ConfirmedFile())
 		_pNew = ""
 		PortraitClose("confirm")
 	ElseIf StringUtil.Find(asAction, "retake") == 0
+		If parts.Length > 1
+			_pHelmet = HelmetWord(parts[1])
+		EndIf
 		PortraitRetake()
 	ElseIf StringUtil.Find(asAction, "cancel") == 0 || StringUtil.Find(asAction, "close") == 0
 		PortraitClose(asAction)
@@ -1590,9 +1645,19 @@ Function PortraitRetake()
 	Utility.Wait(RetakeSettle)
 	PortraitTake()
 	If !_pWanted
+		; D316: the page closed while this capture ran: what it took off comes back now
+		AoT_Portrait.HelmetBack("retake closed")
 		Return
 	EndIf
 	PortraitOpenNow()
+EndFunction
+
+Int Function HelmetWord(String asWord)
+	{D317: the page's helmet word, "1" on and anything else off.}
+	If asWord == "1"
+		Return 1
+	EndIf
+	Return 0
 EndFunction
 
 Function PortraitHide()
@@ -1614,6 +1679,8 @@ Function PortraitClose(String asVia)
 	If _pVisible
 		PortraitHide()
 	EndIf
+	; D316: every way out of the page puts the head slots back (confirm, cancel, Esc, the key, the watchdog)
+	AoT_Portrait.HelmetBack(asVia)
 	If _pNew != ""
 		Debug.Trace("[AoT] Portrait: the new picture " + _pNew + " was not kept")
 	EndIf
@@ -1637,6 +1704,7 @@ Function PortraitUpdate()
 	If _pPending
 		_pPending = False
 		_pWanted = False
+		AoT_Portrait.HelmetBack("view timeout")
 		Debug.Trace("[AoT] Portrait: view not ready in time")
 		Debug.Notification("The portrait page could not open.")
 		Return
@@ -1739,6 +1807,8 @@ String Function BuildPayload()
 	text += "c_failed|" + failed + eol
 	text += "c_open|" + open + eol
 	text += "c_lost|" + lost + eol
+	; D231: the bonus of the current rank, one line (always sent: "off" with the switch off)
+	text += "c_bonus|" + AoT_Core.RankBonusText() + eol
 	; D093: the last perks taken as the save holds them now; each tree read below may add to it
 	text += "c_recent|" + StorageUtil.GetStringValue(None, RecentKey, "") + eol
 	Int b = 0
@@ -1754,7 +1824,7 @@ String Function BuildPayload()
 EndFunction
 
 String Function RankFichas(Int aiRank)
-	{What the rank already unlocks, for the card: "band:points,..." for every band whose draw weight is above zero at this rank. Both numbers come from points.json at open time.}
+	{What the rank already unlocks, for the card: "band:combat/client/gather,..." (points with the type weight, D416) for every band whose draw weight is above zero at this rank. Both numbers come from points.json at open time.}
 	String out = ""
 	Int b = 0
 	While b <= AoT_Core.MaxBand()
@@ -1762,7 +1832,9 @@ String Function RankFichas(Int aiRank)
 			If out != ""
 				out += ","
 			EndIf
-			out += b + ":" + AoT_Core.PointsForBand(b)
+			; D416: the points of one contract of the band with the weight of its type (D402), combat/client/gather, so
+			; the chip reads "F +3/2/1"; the page prints the value as it comes and its layout does not change
+			out += b + ":" + AoT_Core.PointsFor(b, 0) + "/" + AoT_Core.PointsFor(b, 1) + "/" + AoT_Core.PointsFor(b, 2)
 		EndIf
 		b += 1
 	EndWhile

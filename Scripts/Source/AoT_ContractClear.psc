@@ -16,6 +16,14 @@ String Property SeenKey = "aot_lair_seen" AutoReadOnly
 
 Bool _scannedInside = False
 
+Int[] Function OwnObjectives()
+	{D446: the objectives of this class's quests.}
+	Int[] a = new Int[2]
+	a[0] = 20
+	a[1] = 30
+	Return a
+EndFunction
+
 Bool Function TryComplete()
 	Location dun = DungeonLocation()
 	If dun && !dun.IsCleared() && !IsStageDone(30)

@@ -173,8 +173,12 @@ event refuse and log, instead of falling back to a built-in value.
 | Key | Type | Meaning |
 |---|---|---|
 | `aot_table_version` | int | format of this file |
-| `aot_points_by_band` | int list, 6 | points per completed contract, by band |
-| `aot_ladder` | int list, 6 | points to become eligible from rank F, E, D, C, B, A |
+| `aot_points_by_band` | int list, 6 | points per completed contract, by band, before the weight of its type |
+| `aot_point_weight` | int list, 10 | weight of each point type: 0 combat, 1 client request, 2 gathering, 3 crafted goods, 4 courier, 5 missive kill or bounty hunt, 6 missive retrieve or track, 7 missive courier or gather, 8 missive of an unknown family, 9 request of a giver met in a hall (a list without it gives 4). A completed contract gives its band's points times this weight (`PointsFor`); the settings page can override each one |
+| `aot_missive_family`, `aot_missive_family_type` | string list, int list | the script name on a missive's quest (read with PO3 `GetScriptsAttachedToForm`) and the point type it maps to; a name ending in `*` matches by prefix |
+| `aot_gold_combat`, `aot_gold_client`, `aot_gold_gather`, `aot_gold_courier` | int list, 6 | gold of a reported contract by class and band (`GoldFor`), before the class percent of the settings page and the rank bonus. Missives quests are paid by Missives |
+| `aot_fee_by_band` | int list, 6 | fee that unlocks each band at the attendant |
+| `aot_ladder` | int list, 6 | points to become eligible from rank F, E, D, C, B, A (three times the 1.3 ladder since table version 4; a save from before has its points multiplied by 3 once, flag `aot_ladder_x3`) |
 | `aot_delta_abandon` | int | delta of an abandon |
 | `aot_delta_expired` | int | delta of an expired deadline |
 | `aot_floor` | int | floor of the points; a negative value is read as 0 |
@@ -183,6 +187,37 @@ event refuse and log, instead of falling back to a built-in value.
 `JsonUtil` caches the file for the session; a change on disk is seen after
 the next save load, or after `JsonUtil.Unload` on the path
 `../../../Config/AdventurersOfTamriel/points`.
+
+### The rank bonus (D231)
+
+`Data/Config/AdventurersOfTamriel/rank_bonus.json`, read with `JsonUtil`. One
+row per rank, index 0 (F) to 6 (S), and the table is **substitutive**: row N is
+the whole bonus of rank N, nothing adds up across ranks, and only the current
+rank's bonus applies. Members only; the settings page turns it off.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `aot_rank_bonus_version` | int | format of this file |
+| `aot_bonus_carry` | int list, 7 | carry weight of each rank's ability |
+| `aot_bonus_poison` | int list, 7 | poison resistance (percent) of each rank's ability |
+| `aot_bonus_gold_pct` | int list, 7 | percent added to the gold of a reported contract (`GoldFor`) |
+| `aot_bonus_fee_pct` | int list, 7 | percent taken off every band fee (`AoT_Attendant.FeeForBand`) |
+| `aot_bonus_spell_id` | int list, 7 | object id of each rank's ability in `aot_bonus_plugin` |
+| `aot_bonus_plugin` | string | the plugin that holds the abilities |
+
+Carry weight and poison resistance live in records: one constant-effect
+ability per rank (`AoT_RankBonus_F` to `AoT_RankBonus_S`, shown under Active
+Effects). `AoT_Core.SyncRankBonus` puts the current rank's ability on the
+player and takes every other one off; it runs on the join, on a promotion, on
+every save load (the settings page hears it) and when the switch changes, and
+it adds nothing that is already there. The two percent columns are read at the
+moment of use and rounded half up in whole numbers (`AoT_Core.ApplyPercent`).
+Changing a record column means rebuilding the abilities, so their magnitudes
+in the plugin and in this file must agree.
+
+The switch is the save key `aot_opt_rank_bonus` (Int, global; absent or 1 =
+on, 0 = off). It is an option like the other `aot_opt_*` keys, not part of the
+persisted format below.
 
 ### Persisted state
 
@@ -203,7 +238,9 @@ than its own refuses to write.
 | `aot_bands_paid` | Int list | global | bands whose fee was paid |
 | `aot_contracts` | Int list | global | the contract ledger, one packed entry per contract |
 | `aot_open` | Int list | global | ids of the contracts still open |
+| `aot_contract_kind` | Int list | global | kind of a contract, one entry `id * 16 + kind` written once at open, kind 1 to 15; absent = a board contract. Added without a schema change: the ledger entry keeps its layout |
 | `aot_contract_id` | Int | the contract's `Quest` | id of that quest's latest contract |
+| package override (`ActorUtil`) | `FollowPlayer`, priority 100 | the rescued person | added when the player frees her, removed when she is led out of the place and when the contract closes (D263) |
 
 Ledger entry: `state + 8 * band + 64 * (delta + 1024)`, with `state` 1 to 5 (5 = void: closed with no points),
 `band` 0 to 5 and `delta` -1024 to 1023 - every term non-negative, so integer
@@ -225,6 +262,19 @@ A one-screen web panel with the player's own record (rank, level, joined date, p
 - Which trees: the skills chosen in the MCM page (`AoT_MCM`, five menus, each listing the skills whose tree is loaded plus "(none)"; the same skill is refused twice). With every menu on "(none)" the card shows the five skills of highest level. The choice lives in the save, never in a script.
 - The page is `Panel/card.html` plus `Panel/fonts/` (Cinzel 500 and 700 as `.woff2`, `OFL.txt` with the license; no request leaves the page). The whole folder is packed for `PrismaUI/views/AdventurersOfTamriel/` (Prisma UI, the backend the card is tested on) and `Magelight/AdventurersOfTamriel/` (Magelight UI, same page). ES5 only, so the same file runs on both.
 - The main plugin `AdventurersOfTamriel.esp` carries two Start Game Enabled quests: `AoT_CardQuest` (script `AoT_Card`) and `AoT_MCMQuest` (script `AoT_MCM`, a SkyUI `SKI_ConfigBase`). The card and the settings page are part of the base mod, and Lodestone, a panel framework (Prisma UI or Magelight UI) and SkyUI are requirements of the mod.
+
+## The missions plugin (`AdventurersOfTamriel_Missions.esp`)
+
+Contract types beyond the dungeon contracts live in their own light plugin, with masters `Skyrim.esm` and
+`AdventurersOfTamriel.esp` only. Its quests use the same quest base as every board contract (`AoT_Contract`), so the
+ledger, points, fees and the report at the attendant work for them unchanged. The board reads the FormList of each band
+from `Config/AdventurersOfTamriel/missions.json` (`aot_mis_band_flst`, local ids) and draws those quests together with
+its own lists; with the plugin absent the lists are empty and the board behaves as before.
+
+The first type is item recovery (`AoT_ContractRecovery`, one quest per hold): the quest creates a quest item in the
+chest at the end of a camp, objective 20 asks to recover it and objective 40 to bring it to the attendant, who takes it
+on the report. When the chest loads or resets without the item, and the player does not hold it, the chest alias puts a
+new one in it.
 
 ## The Missives adapter (soft dependency, D-35)
 

@@ -72,9 +72,14 @@
   .rule2 { position:absolute; height:3px; border-top:1px solid #4a3220; border-bottom:1px solid #4a3220; }
   .hr { position:absolute; height:0; border-top:1px solid #4a3220; }
   .vr { position:absolute; width:0; border-left:1px solid #4a3220; }
-  /* The card: 1120 x 780 page units. Its shape, fill, frame and bands are the SVG #frame (cut corners). */
+  /* The card: 1120 x 780 page units. Its shadow and fill are the SVG #frame0, its paper the rectangles of #paper (D326), its
+     frame and bands the SVG #frame (cut corners). */
   #idcard { position:absolute; left:80px; top:10px; width:1120px; height:780px; color:#4a3220; }
-  #frame { position:absolute; left:0; top:0; width:1120px; height:780px; pointer-events:none; }
+  #frame, #frame0, #paper { position:absolute; left:0; top:0; width:1120px; height:780px; pointer-events:none; }
+  /* D326: the aged paper as plain rectangles with a background picture; the cut corners are a staircase of 2 px
+     columns inside the octagon. No clip, no pattern, no alpha: the Magelight GPU path drew the clipped picture with
+     black outside the clip, and Prisma's Ultralight draws an SVG pattern of a picture white. */
+  .strip { position:absolute; background-image:url("paper.jpg"); background-repeat:no-repeat; }
 
   /* ================================================================ identity */
   #ctitle { left:0; right:0; top:44px; text-align:center; font-size:24px; font-weight:700; letter-spacing:3px; }
@@ -111,6 +116,8 @@
   .tot .n { float:right; font-family:"AoT Cinzel", Georgia, serif; font-size:17px; font-weight:700; }
   .tot .n.red { text-decoration:underline; }
   #fees { margin-top:6px; font-size:13px; font-style:italic; line-height:17px; }
+  /* D231: the bonus of the current rank (c_bonus), one line under the fees */
+  #bonus { margin-top:4px; font-size:13px; font-style:italic; line-height:17px; display:none; }
   #recentbox { left:56px; top:548px; width:226px; }
   #recent { margin-top:8px; }
   /* c_recent: the last perks taken, drawn as rubber stamps on the card */
@@ -142,8 +149,10 @@
   .edge { position:absolute; height:0; margin-top:-1px; border-top:1.5px dashed rgba(74,50,32,0.32); -webkit-transform-origin:0 50%; transform-origin:0 50%; pointer-events:none; }
   .edge.half { border-top:1.5px solid rgba(74,50,32,0.45); }
   .edge.on { border-top:2.5px solid rgba(74,50,32,0.9); }
-  .node { position:absolute; box-sizing:border-box; padding:0; margin:0; border:1.5px dotted rgba(74,50,32,0.55); border-radius:50%; background:#dcc590; cursor:pointer; outline:none; }
-  .node:after { content:""; position:absolute; left:50%; top:50%; width:4px; height:4px; margin:-2px 0 0 -2px; border-radius:50%; background:rgba(74,50,32,0.55); }
+  /* D447: the untaken star's ring is SOLID and opaque, the colour of its dot (#8c7452, D327).
+     A dotted border on a rounded box came out of the Magelight driver as a black square; the solid ones come out round. */
+  .node { position:absolute; box-sizing:border-box; padding:0; margin:0; border:1.5px solid #8c7452; border-radius:50%; background:#dcc590; cursor:pointer; outline:none; }
+  .node:after { content:""; position:absolute; left:50%; top:50%; width:4px; height:4px; margin:-2px 0 0 -2px; border-radius:50%; background:#8c7452; }
   .node.s1, .node.s3 { border:2px solid #8e1e17; background:#dcc590; }
   .node.s1:after { width:7px; height:7px; margin:-3.5px 0 0 -3.5px; background:#8e1e17; }
   .node.s1:before, .node.s3:before { content:""; position:absolute; left:-7px; top:-7px; right:-7px; bottom:-7px; border-radius:50%; border:1px solid rgba(142,30,23,0.7);
@@ -154,7 +163,7 @@
   .node.s3 { background:#4a3220; }
   .node.s2:after, .node.s3:after, .node.s4:after { width:6px; height:6px; margin:-3px 0 0 -3px; background:#dcc590; }
   .node.s4 { opacity:0.8; }
-  .node.nopoint { border-color:rgba(142,30,23,0.45); }
+  .node.nopoint { border-color:#b97a5a; }
   .node.s2.nopoint, .node.s3.nopoint, .node.s4.nopoint { border-color:#4a3220; }
   .node.nopoint:before { display:none; }
   .node.sel { box-shadow:0 0 0 3px #dcc590, 0 0 0 5px #4a3220; }
@@ -185,18 +194,41 @@
 <div id="shade"></div>
 <div id="stagebox">
   <div id="idcard">
+    <svg id="frame0" viewBox="0 0 1120 780" xmlns="http://www.w3.org/2000/svg">
+      <polygon id="cardshadow" points="24,12 1096,12 1120,36 1120,768 1096,792 24,792 0,768 0,36" fill="rgba(0,0,0,0.45)"/>
+      <polygon points="24,0 1096,0 1120,24 1120,756 1096,780 24,780 0,756 0,24" fill="#dcc590"/>
+    </svg>
+    <!-- D116, D194 and D326: the aged paper (variant c) is a picture made by our own SVG noise filters in a bench; the
+         filters are not in the page. The script below lays it as rectangles inside the cut corners. -->
+    <div id="paper"></div>
+    <script>
+      (function (host, w, h, cut, step) {
+        function r(x, y, rw, rh) {
+          if (rw <= 0 || rh <= 0) { return; }
+          var d = document.createElement("div"); d.className = "strip";
+          d.style.left = x + "px"; d.style.top = y + "px"; d.style.width = rw + "px"; d.style.height = rh + "px";
+          d.style.backgroundSize = w + "px " + h + "px"; d.style.backgroundPosition = (-x) + "px " + (-y) + "px";
+          host.appendChild(d);
+        }
+        // every piece overlaps its neighbour by one step and stays inside the octagon (x + y >= cut at each corner)
+        r(cut, 0, w - 2 * cut, h);
+        r(0, cut, cut + step, h - 2 * cut);
+        r(w - cut - step, cut, cut + step, h - 2 * cut);
+        for (var xs = step; xs < cut; xs += step) {
+          r(xs, cut - xs, cut - xs + step, xs + step);
+          r(xs, h - cut - step, cut - xs + step, xs + step);
+          r(w - cut - step, cut - xs, cut - xs + step, xs + step);
+          r(w - cut - step, h - cut - step, cut - xs + step, xs + step);
+        }
+      }(document.getElementById("paper"), 1120, 780, 24, 2));
+    </script>
     <svg id="frame" viewBox="0 0 1120 780" xmlns="http://www.w3.org/2000/svg">
       <defs>
         <!-- our own running key, 16 x 12, and a small diamond; nothing copied -->
         <pattern id="key" x="0" y="0" width="16" height="12" patternUnits="userSpaceOnUse">
           <path d="M0 11 H3 V1 H13 V8 H7 V5 H10 M13 11 H16" fill="none" stroke="#4a3220" stroke-width="1.3"/>
         </pattern>
-        <!-- D116 and D194: the aged paper (variant c) is a picture made by our own SVG noise filters in a bench, drawn clipped to the card; the filters are not in the page -->
-        <clipPath id="paperclip"><polygon points="24,0 1096,0 1120,24 1120,756 1096,780 24,780 0,756 0,24"/></clipPath>
       </defs>
-      <polygon id="cardshadow" points="24,12 1096,12 1120,36 1120,768 1096,792 24,792 0,768 0,36" fill="rgba(0,0,0,0.45)"/>
-      <polygon points="24,0 1096,0 1120,24 1120,756 1096,780 24,780 0,756 0,24" fill="#dcc590"/>
-      <g clip-path="url(#paperclip)"><image href="paper.jpg" x="0" y="0" width="1120" height="780" preserveAspectRatio="none"/></g>
       <polygon points="27,7 1093,7 1113,27 1113,753 1093,773 27,773 7,753 7,27" fill="none" stroke="#4a3220" stroke-width="2"/>
       <polygon points="29,12 1091,12 1108,29 1108,751 1091,768 29,768 12,751 12,29" fill="none" stroke="#4a3220" stroke-width="0.8"/>
       <line x1="40" y1="20" x2="1080" y2="20" stroke="#4a3220" stroke-width="0.8"/>
@@ -238,6 +270,7 @@
       <div class="tot">Failed<span id="failed" class="n red">0</span></div>
       <div class="tot">Rank points lost<span id="lost" class="n red">0</span></div>
       <div id="fees">Fees: -</div>
+      <div id="bonus"></div>
     </div>
     <div id="recentbox" class="abs">
       <div class="h3 cin">LAST PERKS TAKEN</div>
@@ -643,6 +676,12 @@
       if (String(S["c_band" + b] === undefined ? "0,0" : S["c_band" + b]).split(",")[0] === "1") { paid.push(BAND_NAMES[b]); }
     }
     setText("fees", "Fees paid: " + (paid.length ? paid.join(", ") : "none yet"));
+    var bonus = S["c_bonus"] === undefined ? "" : String(S["c_bonus"]);
+    byId("bonus").style.display = bonus === "" ? "none" : "block";
+    setText("bonus", "Rank bonus: " + bonus);
+    // D231: the record box grew by the bonus line; the box of the last perks starts below it, never above 548
+    var rb = byId("recordbox");
+    byId("recentbox").style.top = Math.max(548, rb.offsetTop + rb.offsetHeight + 14) + "px";
     drawRecent();
   }
 

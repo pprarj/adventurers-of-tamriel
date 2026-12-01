@@ -104,6 +104,8 @@ Function NewLoad()
     (Fase 17 etapa 3, D137).}
     _warned = ""
     _jsonPending = True
+    ; D440: a name written on a location is lost with the load, so the lines of the abandon list are written again
+    MarkListDirty("load")
 EndFunction
 
 String Function JsonMissing() Global
@@ -274,7 +276,9 @@ Int Function FeeForBand(Int aiBand) Global
         Return -1
     EndIf
     ; D077: the settings page scales every fee (0 = no fee at all, a free band is never charged)
-    Return AoT_Core.ScaleByOption(JsonUtil.IntListGet(path, "aot_fee_by_band", aiBand), AoT_Core.FeeMultiplier())
+    Int fee = AoT_Core.ScaleByOption(JsonUtil.IntListGet(path, "aot_fee_by_band", aiBand), AoT_Core.FeeMultiplier())
+    ; D231: then the rank bonus takes a percentage off (a positive fee never goes down to 0 by it)
+    Return AoT_Core.ApplyPercent(fee, -AoT_Core.RankBonus("aot_bonus_fee_pct"))
 EndFunction
 
 Bool Function ShouldShowFee(Int aiBand) Global
@@ -423,6 +427,9 @@ Int Function _GlobalId(String asName) Global
     ElseIf asName == "bedprice"
         ; Fase 17 etapa 4 (D139): the price of a bed of the hall, 0 hides the topic
         Return 0x000FB2
+    ElseIf asName == "listmore"
+        ; Fase 18 etapa 23 (D442): 1 while more than four contracts are open (the line that turns the page)
+        Return 0x000FD2
     EndIf
     Return 0x000DA4
 EndFunction
@@ -529,10 +536,10 @@ Function SyncGlobals() Global
     If member == 1
         oc = FillSlots(False)
     EndIf
-    If oc > 4
-        oc = 4
+    ; D442: while the list is open its lines stay the ones shown
+    If !_ListOpen()
+        _SetLineGlobals(oc, 0)
     EndIf
-    _SetGlobal("opencount", oc)
     ; Fase 14 etapa 4 (D085): the report topic shows while a finished contract of ours waits (aot_to_report); the R1
     ; topic while a Missives quest of the guild waits at its Steward stage. Two numbers, two topics.
     Int done = 0
@@ -769,16 +776,26 @@ EndFunction
 
 Location Function ContractLocation(Int aiId) Global
     {Fase 15 etapa 13 (D108): the destination of the contract with this ledger id, the name its line in the abandon list
-    shows. Ours: the contract's dungeon (alias 1 of AoT_Contract, the <Alias=Dungeon> of the note's name). Another
-    quest (Missives, the legacy 2b): its first location alias that holds a location other than a hold, else its first
-    that holds one. None when the quest has no location.}
+    shows. Ours: ListLocation (the dungeon; the recipient's city of a courier; the hold of gather and crafted work,
+    D431). Another quest (Missives, the legacy 2b): its first location alias that holds a location other than a hold,
+    else its first that holds one. D431: never None for a contract with a quest or without one, because a slot alias
+    that is cleared goes on showing the name it had (it stores text), so a place always replaces it: Tamriel at last.}
+    Location loc = _ContractLocation(aiId)
+    If !loc
+        loc = Game.GetForm(0x000130FF) as Location
+    EndIf
+    Return loc
+EndFunction
+
+Location Function _ContractLocation(Int aiId) Global
+    {The destination read from the contract's quest; None when it has none.}
     Quest q = ContractQuest(aiId)
     If !q
         Return None
     EndIf
     AoT_Contract c = q as AoT_Contract
     If c
-        Return c.DungeonLocation()
+        Return c.ListLocation()
     EndIf
     Keyword hold = Game.GetForm(0x00016771) as Keyword
     Location first = None
@@ -797,6 +814,68 @@ Location Function ContractLocation(Int aiId) Global
         i += 1
     EndWhile
     Return first
+EndFunction
+
+Function ShowPicked(Int aiId) Global
+    {D432: the line picked says which contract it is before the player confirms: the title, the place and the band.}
+    Debug.MessageBox(ContractTitle(aiId) + "\n" + ContractPlace(aiId) + ", band " + AoT_Core.BandLetter(AoT_Core.ContractBand(aiId)) + "\n\nThis is the contract you would give up.")
+EndFunction
+
+String Function ShortTitle(String asName) Global
+    {D441: a contract's name as the abandon list shows it: without "Missive: " before it and without the labels the board
+    writes after it (" [Band ", " [Above Rank]", " [Near ").}
+    String nm = asName
+    If StringUtil.Find(nm, "Missive: ") == 0
+        nm = StringUtil.Substring(nm, 9)
+    EndIf
+    Int at = StringUtil.Find(nm, " [Band ")
+    If at > 0
+        nm = StringUtil.Substring(nm, 0, at)
+    EndIf
+    at = StringUtil.Find(nm, " [Above Rank]")
+    If at > 0
+        nm = StringUtil.Substring(nm, 0, at)
+    EndIf
+    at = StringUtil.Find(nm, " [Near ")
+    If at > 0
+        nm = StringUtil.Substring(nm, 0, at)
+    EndIf
+    Return nm
+EndFunction
+
+String Function ContractTitle(Int aiId) Global
+    {D441: the title of a contract in the abandon list. A missive is named by its note ("Clear out Bronze Water Cave"; its
+    quest has the same generic name in every place), kept when the contract opened (aot_missives_title); one opened before
+    the key existed reads the note its quest still holds. Any other contract is named by its quest (ContractName).}
+    String nm = StorageUtil.GetStringValue(None, "aot_missives_title" + aiId, "")
+    If nm != ""
+        Return nm
+    EndIf
+    Quest mq = StorageUtil.GetFormValue(None, "aot_missives_q" + aiId, None) as Quest
+    If mq && mq.IsRunning()
+        ObjectReference note = AoT_MissivesAdapter.NoteOf(mq)
+        If note
+            nm = ShortTitle(note.GetDisplayName())
+            If nm != ""
+                StorageUtil.SetStringValue(None, "aot_missives_title" + aiId, nm)
+                Return nm
+            EndIf
+        EndIf
+    EndIf
+    Return ShortTitle(ContractName(aiId))
+EndFunction
+
+Bool Function ContractReady(Int aiId) Global
+    {D441: the work is done and waits only for the report: ours in aot_to_report, a missive at its Steward stage.}
+    Quest q = ContractQuest(aiId)
+    If !q
+        Return False
+    EndIf
+    If StorageUtil.FormListHas(None, "aot_to_report", q)
+        Return True
+    EndIf
+    AoT_MissivesAdapter ma = MissivesAdapter()
+    Return ma && StorageUtil.GetFormValue(None, "aot_missives_q" + aiId, None) == q && ma.IsStewardReady(q)
 EndFunction
 
 String Function ContractPlace(Int aiId) Global
@@ -819,7 +898,7 @@ Int Function FillSlots(Bool abLog = False) Global
     Bool running = lq && lq.IsRunning()
     Float busyAt = StorageUtil.GetFloatValue(None, "aot_list_busy_at", 0.0)
     Bool busy = busyAt > 0.0 && Utility.GetCurrentGameTime() - busyAt < 0.005
-    If !busy && (sig != StorageUtil.GetStringValue(None, "aot_list_sig", "") || (open > 0) != running)
+    If !busy && (sig != StorageUtil.GetStringValue(None, "aot_list_sig", "") || (open > 0) != running || !_NamesHeld())
         MarkListDirty("fill")
     EndIf
     If abLog
@@ -834,18 +913,28 @@ EndFunction
 
 String Function _ComputeSlots() Global
     {Fase 15 etapa 12 (D107): writes aot_slot_id_1..4 (0 for an empty slot) and aot_list_open (every open contract);
-    returns the list's signature, "id:destination|" per filled slot (Fase 15 etapa 13, D108: the destination).}
+    returns the list's signature, "id:title|" per filled slot after the page (D440: the title is what the line shows).
+    D442: the slots are the four contracts of the page (aot_list_page, 0 unless the player turned it); a page past the
+    last open contract goes back to the first.}
     Int n = AoT_Core.ContractCount()
     Int open = 0
     Int slot = 1
-    String sig = ""
+    Int page = StorageUtil.GetIntValue(None, "aot_list_page", 0)
+    If page > 0 && StorageUtil.IntListCount(None, "aot_open") <= page * 4
+        page = 0
+        StorageUtil.SetIntValue(None, "aot_list_page", 0)
+    EndIf
+    Int first = page * 4
+    String sig = "p" + page + "|"
     Int i = 1
     While i <= n
         If AoT_Core.ContractState(i) == 1
             open += 1
-            If slot <= 4
+            If slot <= 4 && open > first
                 StorageUtil.SetIntValue(None, "aot_slot_id_" + slot, i)
-                sig += i + ":" + ContractPlace(i) + "|"
+                String ttl = ContractTitle(i)
+                StorageUtil.SetStringValue(None, "aot_slot_title_" + slot, ttl)
+                sig += i + ":" + ttl + "|"
                 slot += 1
             EndIf
         EndIf
@@ -853,6 +942,7 @@ String Function _ComputeSlots() Global
     EndWhile
     While slot <= 4
         StorageUtil.SetIntValue(None, "aot_slot_id_" + slot, 0)
+        StorageUtil.SetStringValue(None, "aot_slot_title_" + slot, "")
         slot += 1
     EndWhile
     StorageUtil.SetIntValue(None, "aot_list_open", open)
@@ -872,6 +962,153 @@ LocationAlias Function _SlotAlias(Quest akList, Int aiSlot) Global
     Return akList.GetAliasById(4 + aiSlot) as LocationAlias
 EndFunction
 
+Location Function _LineLocation(Int aiSlot) Global
+    {D440: AoT_ListLoc1..4, our own locations (no keyword, no place in the world): line K of the list shows the name
+    written on it.}
+    Return Game.GetFormFromFile(0x000FCD + aiSlot, "AdventurersOfTamriel.esp") as Location
+EndFunction
+
+Bool Function _NamesHeld() Global
+    {D440: whether every filled line's location still has its title (a name written by SetName is lost with the load).}
+    Int k = 1
+    While k <= 4
+        If StorageUtil.GetIntValue(None, "aot_slot_id_" + k, 0) > 0
+            Location l = _LineLocation(k)
+            If !l || l.GetName() != StorageUtil.GetStringValue(None, "aot_slot_title_" + k, "")
+                Return False
+            EndIf
+        EndIf
+        k += 1
+    EndWhile
+    Return True
+EndFunction
+
+Function _SetLineGlobals(Int aiOpen, Int aiPage) Global
+    {D442: the number of lines of the page shown (aot opencount) and whether there is another page.}
+    Int lines = aiOpen - aiPage * 4
+    If lines > 4
+        lines = 4
+    EndIf
+    If lines < 0
+        lines = 0
+    EndIf
+    Int more = 0
+    If aiOpen > 4
+        more = 1
+    EndIf
+    _SetGlobal("opencount", lines)
+    _SetGlobal("listmore", more)
+EndFunction
+
+Bool Function _ListOpen() Global
+    {D442: the player has the list in front of them: opened or page turned, not yet answered, and still talking. A talk
+    closed from the list ends it here, and the list goes back to the first page.}
+    If StorageUtil.GetIntValue(None, "aot_list_shown", 0) == 0
+        Return False
+    EndIf
+    If UI.IsMenuOpen("Dialogue Menu")
+        Return True
+    EndIf
+    _ReleaseList()
+    Return False
+EndFunction
+
+Function _ReleaseList() Global
+    StorageUtil.SetIntValue(None, "aot_list_shown", 0)
+    StorageUtil.SetIntValue(None, "aot_list_page", 0)
+EndFunction
+
+String Function _ForceLines(Quest akList) Global
+    {D440: the four lines of the page. Each filled one: the title on its own location, the alias cleared (it stores text,
+    so the old text would stay) and that location forced into it; an empty one is cleared. Returns the line for the log.}
+    String line = ""
+    Int k = 1
+    While k <= 4
+        LocationAlias la = _SlotAlias(akList, k)
+        Int id = StorageUtil.GetIntValue(None, "aot_slot_id_" + k, 0)
+        Location loc = _LineLocation(k)
+        If !la || !loc
+            line += " slot" + k + "=" + id + ":<no alias or location>"
+        ElseIf id > 0 && akList.IsRunning()
+            String ttl = StorageUtil.GetStringValue(None, "aot_slot_title_" + k, "")
+            loc.SetName(ttl)
+            la.Clear()
+            la.ForceLocationTo(loc)
+            line += " slot" + k + "=" + id + ":" + loc.GetName()
+        Else
+            la.Clear()
+            line += " slot" + k + "=" + id + ":<empty>"
+        EndIf
+        k += 1
+    EndWhile
+    Return line
+EndFunction
+
+Function OpenList(Int aiPage) Global
+    {D440 to D442: the player asked for the list (page 0) or for the others (the next page). Runs at the beginning of the
+    attendant's line, so the lines and the box are ready before the topics. The ids of the lines are kept here
+    (aot_shown_id_K): whatever opens or closes afterwards, a line picked is the contract this box named. Until the answer
+    nothing else writes the lines (_ListOpen).}
+    Float t0 = Utility.GetCurrentRealTime()
+    StorageUtil.SetIntValue(None, "aot_list_shown", 0)
+    SettleMissives()
+    ; a refresh under way ends first
+    Int w = 0
+    While StorageUtil.GetFloatValue(None, "aot_list_busy_at", 0.0) > 0.0 && w < 30
+        Utility.Wait(0.1)
+        w += 1
+    EndWhile
+    StorageUtil.SetIntValue(None, "aot_list_page", aiPage)
+    StorageUtil.SetIntValue(None, "aot_list_shown", 1)
+    Quest lq = ListQuest()
+    String sig = _ComputeSlots()
+    Int open = StorageUtil.GetIntValue(None, "aot_list_open", 0)
+    Int page = StorageUtil.GetIntValue(None, "aot_list_page", 0)
+    Bool held = sig == StorageUtil.GetStringValue(None, "aot_list_sig", "") && _NamesHeld()
+    If lq && lq.IsRunning() && !held
+        String line = _ForceLines(lq)
+        StorageUtil.SetStringValue(None, "aot_list_sig", sig)
+        AoT_Core.Log("[AoT-F18e23] list open forced:" + line)
+    EndIf
+    _SetLineGlobals(open, page)
+    String box = ""
+    Int k = 1
+    While k <= 4
+        Int id = StorageUtil.GetIntValue(None, "aot_slot_id_" + k, 0)
+        StorageUtil.SetIntValue(None, "aot_shown_id_" + k, id)
+        If id > 0
+            box += k + ". " + StorageUtil.GetStringValue(None, "aot_slot_title_" + k, "") + "\n"
+            box += ContractPlace(id) + ", band " + AoT_Core.BandLetter(AoT_Core.ContractBand(id))
+            If ContractReady(id)
+                box += ", ready to report"
+            EndIf
+            box += "\n"
+        EndIf
+        k += 1
+    EndWhile
+    If AoT_Core.DebugLogOn()
+        AoT_Core.Log("[AoT-F18e23] list open page=" + page + " n=" + open + " held=" + held + " sig=" + sig + " in " + (Utility.GetCurrentRealTime() - t0) + "s")
+    EndIf
+    If box == ""
+        _ReleaseList()
+        Return
+    EndIf
+    String head = "Your open contracts"
+    If open > 4
+        head += " (page " + (page + 1) + " of " + ((open + 3) / 4) + ")"
+    EndIf
+    Debug.MessageBox(head + "\n\n" + box)
+EndFunction
+
+Function SettleMissives() Global
+    {D443: the missives whose quest ended are closed before the list is built; without it the hourly polling left a
+    finished one in the list for up to a game hour.}
+    AoT_MissivesAdapter ma = MissivesAdapter()
+    If ma
+        ma.PollOpenContracts()
+    EndIf
+EndFunction
+
 Function MarkListDirty(String asWhy) Global
     {Fase 15 etapa 12 (D107): the abandon list changed (a contract opened or closed in the ledger, or FillSlots saw
     other ids or destinations). The attendant quest refreshes the list quest on its next update, brought forward to now.}
@@ -886,8 +1123,8 @@ EndFunction
 
 Function RefreshList() Global
     {Fase 15 etapa 13 (D108): puts the current list in AoT_AttendantList. The quest runs while a contract is open; slot
-    K is its location alias AoT_LocK, forced to the contract's destination with ForceLocationTo while the quest runs,
-    and the prompt <Alias=AoT_LocK> shows that location's name. Same order as Skyrim.esm: MQ302 runs, its stage 40
+    K is its location alias AoT_LocK, forced with ForceLocationTo while the quest runs to our own location AoT_ListLocK,
+    named with the contract's title (D440), and the prompt "K. <Alias=AoT_LocK>" shows that name. Same order as Skyrim.esm: MQ302 runs, its stage 40
     starts MQ302FillAliases, which forces MQ302's location aliases (Optional, Allow Reuse, Stores Text, Allow Reserved),
     and MQ302's prompts read them ("How about <Alias=SonsMajorHoldCapital>?"). An empty slot is cleared; with no
     contract the quest stops. A quest still running with the etapa 12 aliases is restarted once, and the etapa 11/12
@@ -896,6 +1133,10 @@ Function RefreshList() Global
     Quest lq = ListQuest()
     If !lq
         Debug.Trace("[AoT] Attendant: list quest not found")
+        Return
+    EndIf
+    ; D442: the list in front of the player is not rewritten; the mark stays and the next update tries again
+    If _ListOpen()
         Return
     EndIf
     Int pass = 0
@@ -907,7 +1148,7 @@ Function RefreshList() Global
         String sig = _ComputeSlots()
         Int open = StorageUtil.GetIntValue(None, "aot_list_open", 0)
         Bool was = lq.IsRunning()
-        Bool oldLayout = StorageUtil.GetIntValue(None, "aot_list_layout", 0) != 13
+        Bool oldLayout = StorageUtil.GetIntValue(None, "aot_list_layout", 0) != 23
         If oldLayout
             _DropOldMarkers()
         EndIf
@@ -919,7 +1160,7 @@ Function RefreshList() Global
                 w += 1
             EndWhile
         EndIf
-        StorageUtil.SetIntValue(None, "aot_list_layout", 13)
+        StorageUtil.SetIntValue(None, "aot_list_layout", 23)
         Bool started = False
         If open > 0 && !lq.IsRunning()
             started = lq.Start()
@@ -929,31 +1170,10 @@ Function RefreshList() Global
                 s += 1
             EndWhile
         EndIf
-        String line = ""
-        Int k = 1
-        While k <= 4
-            LocationAlias la = _SlotAlias(lq, k)
-            Int id = StorageUtil.GetIntValue(None, "aot_slot_id_" + k, 0)
-            Location loc = None
-            If id > 0
-                loc = ContractLocation(id)
-            EndIf
-            If !la
-                line += " slot" + k + "=" + id + ":<no alias>"
-            ElseIf loc && lq.IsRunning()
-                la.ForceLocationTo(loc)
-                line += " slot" + k + "=" + id + ":" + loc.GetName()
-            Else
-                la.Clear()
-                If id > 0
-                    line += " slot" + k + "=" + id + ":<no location>"
-                Else
-                    line += " slot" + k + "=0:<empty>"
-                EndIf
-            EndIf
-            k += 1
-        EndWhile
+        String line = _ForceLines(lq)
         StorageUtil.SetStringValue(None, "aot_list_sig", sig)
+        ; D431: the lines shown are the slots filled here, so a slot this pass left empty has no line
+        _SetLineGlobals(open, StorageUtil.GetIntValue(None, "aot_list_page", 0))
         If open > 0 && lq.IsRunning()
             _SetGlobal("listready", 1)
         EndIf
@@ -1067,8 +1287,8 @@ Function RunAction(Int aiAction, Int aiBand) Global
     Fase 14 etapa 1 (D077): 7 join the guild, 8 mark the exam, 9 report (Fase 14 etapa 2; ours only since etapa 4),
     10 and 11 fill the abandon list, 12 abandon the picked slot, 13 refuse, 14 turn in the Missives quests at their
     Steward stage (R1, Fase 14 etapa 4, D085), 15 rent the bed of the hall (Fase 17 etapa 4, D139), 16 trade in the creature
-    crystals (Fase 17 etapa 6, D143), 21 to 24 pick
-    slot 1 to 4. 30 is test surface (D083): take a note of
+    crystals (Fase 17 etapa 6, D143), 17 turn the page of the abandon list (D442), 21 to 24 pick
+    line 1 to 4. 30 is test surface (D083): take a note of
     the hall board to the player, kind in aiBand.
     Re-syncs the globals after.}
     Quest q = Game.GetFormFromFile(0x000DB6, "AdventurersOfTamriel.esp") as Quest
@@ -1138,18 +1358,30 @@ Function RunAction(Int aiAction, Int aiBand) Global
         ; open the abandon list / greet (Fase 15 etapa 1, D089: SyncGlobals fills the slots too; action 10 writes the
         ; list to the log). Fase 15 etapa 12 (D107): a change found here refreshes the list quest (FillSlots, RefreshList)
         StorageUtil.SetIntValue(None, "aot_abandon_pick", 0)
+        StorageUtil.UnsetIntValue(None, "aot_abandon_id")
         StampJoinHold()
         If aiAction == 10
             _LogAtSpeech("open")
+            OpenList(0)
+        Else
+            ; D443, D442: at the greeting the ended missives close, the list is closed and the ids it showed are dropped
+            _ReleaseList()
+            Int sk = 1
+            While sk <= 4
+                StorageUtil.UnsetIntValue(None, "aot_shown_id_" + sk)
+                sk += 1
+            EndWhile
+            SettleMissives()
         EndIf
         FillSlots(aiAction == 10)
+    ElseIf aiAction == 17
+        ; "Show me the others." (D442): the next page, the first after the last
+        OpenList(StorageUtil.GetIntValue(None, "aot_list_page", 0) + 1)
     ElseIf aiAction == 12
-        ; "Yes, abandon it.": the ledger id kept for the picked slot, abandoned only while still open
+        ; "Yes, abandon it.": the ledger id kept when the line was picked (D432: not the slot's, which moves when another
+        ; contract closes between the pick and the answer), abandoned only while still open
         Int pick = StorageUtil.GetIntValue(None, "aot_abandon_pick", 0)
-        Int aid = 0
-        If pick >= 1 && pick <= 4
-            aid = StorageUtil.GetIntValue(None, "aot_slot_id_" + pick, 0)
-        EndIf
+        Int aid = StorageUtil.GetIntValue(None, "aot_abandon_id", 0)
         If aid > 0 && a && AoT_Core.ContractState(aid) == 1
             Quest cq = ContractQuest(aid)
             String cn = ContractName(aid)
@@ -1161,14 +1393,30 @@ Function RunAction(Int aiAction, Int aiBand) Global
             AoT_Core.Log("[AoT-F15] abandon refused pick=" + pick + " id=" + aid)
         EndIf
         StorageUtil.SetIntValue(None, "aot_abandon_pick", 0)
+        StorageUtil.UnsetIntValue(None, "aot_abandon_id")
+        _ReleaseList()
     ElseIf aiAction == 13
         AoT_Core.Log("[AoT-F15] abandon kept pick=" + StorageUtil.GetIntValue(None, "aot_abandon_pick", 0))
         StorageUtil.SetIntValue(None, "aot_abandon_pick", 0)
+        StorageUtil.UnsetIntValue(None, "aot_abandon_id")
+        _ReleaseList()
     ElseIf aiAction >= 21 && aiAction <= 24
         ; a line of the abandon list was picked: remember which slot until the player confirms or refuses
+        ; and which contract it was (D432), shown by name before the answer
+        ; D442: the contract of the line as the box named it, not the slot's, which may have moved since
+        Int picked = StorageUtil.GetIntValue(None, "aot_shown_id_" + (aiAction - 20), -1)
+        If picked < 0
+            picked = StorageUtil.GetIntValue(None, "aot_slot_id_" + (aiAction - 20), 0)
+        EndIf
         StorageUtil.SetIntValue(None, "aot_abandon_pick", aiAction - 20)
-        AoT_Core.Log("[AoT-F15] abandon pick slot=" + (aiAction - 20) + " id=" + StorageUtil.GetIntValue(None, "aot_slot_id_" + (aiAction - 20), 0))
+        StorageUtil.SetIntValue(None, "aot_abandon_id", picked)
+        AoT_Core.Log("[AoT-F15] abandon pick slot=" + (aiAction - 20) + " id=" + picked)
         _LogAtSpeech("pick " + (aiAction - 20))
+        If picked > 0 && AoT_Core.ContractState(picked) == 1
+            ShowPicked(picked)
+        ElseIf picked > 0
+            Debug.MessageBox(ContractTitle(picked) + "\n\nThis contract is no longer open.")
+        EndIf
     ElseIf aiAction == 15
         ; Fase 17 etapa 4 (D139): "I'd like to rent a bed."
         RentBed()
