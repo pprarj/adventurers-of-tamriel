@@ -68,6 +68,9 @@ Float Property WatchdogSeconds = 1.0 AutoReadOnly
 ; the graph: AoTCardReady at the end of the entry clip (23/24 s) and AoTCardHidden at the end of the exit clip (27/24 s).
 ; Without a generated behavior the Ready never comes and the card opens full screen, as in 1.2.
 Float Property AnimReadySeconds  = 2.0 AutoReadOnly
+; D650: the marker file of the optional Animated Card package (Data\Config\AdventurersOfTamriel\animated-card.json), a
+; JsonUtil path like the other files of Config\AdventurersOfTamriel. Without it the card opens as a panel.
+String Property AnimMarker = "../../../Config/AdventurersOfTamriel/animated-card" AutoReadOnly
 Float Property AnimHiddenSeconds = 2.5 AutoReadOnly
 ; The tap clip is 1 s; past this a missing AoTCardTapDone no longer blocks the next tap.
 Float Property AnimTapSeconds    = 2.0 AutoReadOnly
@@ -422,11 +425,26 @@ Function OpenCard()
 	_wanted = True
 	RegisterForKey(EscCode)
 	MenusOn()
-	; D154: the card comes to the hand first; the panel follows on AoTCardReady, or on its deadline (AnimFallback)
-	If AnimStart()
+	; D154: the card comes to the hand first; the panel follows on AoTCardReady, or on its deadline (AnimFallback).
+	; D650: only with the optional Animated Card package; without it the panel opens at once and the graph is never told.
+	Bool hand = AnimPackage()
+	; Always on: one per opening, the path this opening takes
+	If hand
+		Debug.Trace("[AoT] Card: path=hand, the Animated Card package is installed")
+	Else
+		Debug.Trace("[AoT] Card: path=panel, no Animated Card package (" + AnimMarker + ".json not found)")
+	EndIf
+	If hand && AnimStart()
 		Return
 	EndIf
 	OpenView()
+EndFunction
+
+Bool Function AnimPackage()
+	{D650: True when the optional Animated Card package is installed. Only that package carries the marker file, so a
+	behavior generated with the aotc patch of 1.4.0 and left in place does not count. Read at every opening (a file
+	lookup, nothing kept in the save).}
+	Return JsonUtil.JsonExists(AnimMarker)
 EndFunction
 
 Function OpenView()
@@ -1471,7 +1489,7 @@ Function PortraitPressed()
 		Return
 	EndIf
 	If !AoT_Portrait.Available()
-		Debug.Notification("The portrait needs Lodestone 1.53.0 or newer.")
+		Debug.Notification("The portrait needs Lodestone 1.12.1 or newer.")
 		Debug.Trace("[AoT] Portrait: Lodestone " + Lodestone.GetVersion() + " below " + AoT_Portrait.MinVersion() + ", no capture")
 		Return
 	EndIf

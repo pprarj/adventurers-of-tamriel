@@ -42,6 +42,7 @@ ObjectReference[] _foes
 Int _nFoes = 0
 Bool _sprung = False
 Bool _closing = False
+Bool _groupDead = False
 
 Bool _leaving = False
 
@@ -120,6 +121,7 @@ Function Spring(String asWhy)
 		Return
 	EndIf
 	_sprung = True
+	_groupDead = False
 	_foes = new ObjectReference[8]
 	_nFoes = 0
 	Place(FoeA, FoeACount, chest)
@@ -191,6 +193,12 @@ Event OnActorKilled(Actor akVictim, Actor akKiller)
 	If AliveFoes() > 0
 		Return
 	EndIf
+	; D647: two foes dying together send two events, and AliveFoes() calls other objects, so both can get here. The
+	; check and the claim of _groupDead have no call between them: only the first event delivers.
+	If _groupDead
+		Return
+	EndIf
+	_groupDead = True
 	PO3_Events_Form.UnregisterForActorKilled(self)
 	SetObjectiveCompleted(30)
 	AoT_Core.Log("[AoT] Request: the ambush group is dead, " + self)

@@ -101,7 +101,7 @@ Event OnPageReset(String asPage)
 	SetCursorPosition(1)
 	If Lodestone.GetVersion() < 1037000
 		AddHeaderOption("Perk trees")
-		AddTextOption("Needs Lodestone 1.6.0 or newer", "", OPTION_FLAG_DISABLED)
+		AddTextOption("Needs Lodestone 1.12.1 or newer", "", OPTION_FLAG_DISABLED)
 		Return
 	EndIf
 	BuildList()
@@ -488,7 +488,7 @@ Event OnOptionHighlight(Int aiOption)
 	ElseIf aiOption == _optMod
 		SetInfoText("A key to hold with the card key to open the card: Shift, Ctrl or Alt (left or right), or no modifier. With one chosen, the card key alone does not open it. The portrait key takes the same modifier. Default: no modifier.")
 	ElseIf aiOption == _optPortrait
-		SetInfoText("Takes your portrait for the adventurer card and opens the page where you pick its background. With a portrait already taken, it opens the page, which can take another. Default F8. Needs Lodestone 1.53.0 or newer.")
+		SetInfoText("Takes your portrait for the adventurer card and opens the page where you pick its background. With a portrait already taken, it opens the page, which can take another. Default F8. Needs Lodestone 1.12.1 or newer.")
 	ElseIf aiOption == _optFee
 		SetInfoText("Multiplies the fee paid at the attendant to unlock a band of contracts. 0 means no fee at all. Default 1.0.")
 	ElseIf aiOption == _optPts
