@@ -8,8 +8,14 @@ Event OnDeath(Actor akKiller)
 	EndIf
 	AoT_Contract c = q as AoT_Contract
 	If c
-		Debug.Trace("[AoT-F9] Boss died on " + q)
+		Debug.Trace("[AoT] Boss died on " + q)
 		AoT_Crystals.GiveLarge(c, GetActorReference(), "boss")
+		; Fase 19 etapa 13 (D582): the way out of the rivals (E3) hears the death, before the contract is done
+		Int h = ModEvent.Create("AoT_BossDied")
+		If h
+			ModEvent.PushForm(h, q)
+			ModEvent.Send(h)
+		EndIf
 		c.TryComplete()
 	EndIf
 EndEvent

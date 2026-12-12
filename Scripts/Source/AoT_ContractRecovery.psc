@@ -62,7 +62,7 @@ EndFunction
 Bool Function Deliver()
 	If !_held
 		StorageUtil.FormListRemove(None, "aot_to_report", self as Quest, True)
-		Debug.Trace("[AoT-F18] Recovery: Deliver without the item on " + self)
+		Debug.Trace("[AoT] Recovery: Deliver without the item on " + self)
 		Return False
 	EndIf
 	Return Parent.Deliver()
@@ -111,7 +111,7 @@ Function EnsureItem(String asWhy)
 	EndIf
 	ObjectReference fresh = chest.PlaceAtMe(ItemBase, 1, True, False)
 	If !fresh
-		Debug.Trace("[AoT-F18] Recovery: could not place the item again in " + chest + " on " + self)
+		Debug.Trace("[AoT] Recovery: could not place the item again in " + chest + " on " + self)
 		_ensuring = False
 		Return
 	EndIf
@@ -131,7 +131,7 @@ Function EnsureItem(String asWhy)
 	chest.AddItem(fresh, 1, True)
 	_where = chest
 	_ensuring = False
-	Debug.Trace("[AoT-F18] Recovery: item placed again (" + asWhy + ") in " + chest + " on " + self + ", was " + item + ", now " + fresh)
+	Debug.Trace("[AoT] Recovery: item placed again (" + asWhy + ") in " + chest + " on " + self + ", was " + item + ", now " + fresh)
 EndFunction
 
 Function Retire()

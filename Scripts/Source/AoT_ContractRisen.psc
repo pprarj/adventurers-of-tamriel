@@ -38,11 +38,11 @@ Bool Function TryComplete()
 	EndIf
 	If !r
 		; nothing to fight in phase 2: the contract closes on the first death, and the log says so
-		Debug.Trace("[AoT-F10] risen not placed on " + self + " base=" + RisenBase + " boss=" + boss)
+		Debug.Trace("[AoT] risen not placed on " + self + " base=" + RisenBase + " boss=" + boss)
 		Return Parent.TryComplete()
 	EndIf
 	ra.ForceRefTo(r)
-	Debug.Trace("[AoT-F10] Boss dead, risen " + r + " placed on " + self)
+	Debug.Trace("[AoT] Boss dead, risen " + r + " placed on " + self)
 	SetObjectiveCompleted(20)
 	MirrorStage(30)
 	SetObjectiveDisplayed(30)
@@ -54,7 +54,7 @@ Function RisenDied()
 	If !IsRunning() || !IsStageDone(30) || IsStageDone(100) || IsStageDone(105)
 		Return
 	EndIf
-	Debug.Trace("[AoT-F10] risen died on " + self)
+	Debug.Trace("[AoT] risen died on " + self)
 	SetObjectiveCompleted(30)
 	Parent.TryComplete()
 EndFunction

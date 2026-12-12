@@ -58,7 +58,7 @@ Bool Function TryAbandon()
         Debug.Trace("[AoT-2b] TryAbandon no open contract")
         Return False
     EndIf
-    Bool ok = AoT_Core.AbandonContract(id)
+    Bool ok = AoT_Core.AbandonContractTyped(id, 0)
     Debug.Trace("[AoT-2b] AbandonContract id=" + id + " -> " + ok)
     If ok
         MirrorStage(105)
@@ -72,7 +72,7 @@ Bool Function TryExpire()
         Debug.Trace("[AoT-2b] TryExpire no open contract")
         Return False
     EndIf
-    Bool ok = AoT_Core.ExpireContract(id)
+    Bool ok = AoT_Core.ExpireContractTyped(id, 0)
     Debug.Trace("[AoT-2b] ExpireContract id=" + id + " -> " + ok)
     If ok
         MirrorStage(103)

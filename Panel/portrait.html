@@ -10,9 +10,10 @@
   cancel. Nothing changes until confirm; cancel keeps the portrait and the background that were there.
 
   THE CONTRACT with AoT_Card.psc: AoTOnPortrait (payload in), AoTPortraitAction ("ready-..", "confirm|<background>|<helmet>",
-  "retake|<helmet>", "cancel", "close"), AoTPortraitLog ("ack|..", "photo|..", "alpha|..", "tiles|..", "why|..", "js-error"). Payload keys: p_name, hotkey,
+  "retake|<helmet>", "cancel", "close"), AoTPortraitLog ("ack|..", "photo|..", "alpha|..", "tiles|..", "why|..", "lang|..", "text|..", "js-error"). Payload keys: p_name, hotkey,
   p_current (the confirmed file, or empty), p_new (a capture not yet confirmed, or empty), p_bg (the confirmed
-  background, 0 to 3), p_reason (why the last capture was refused, or empty), p_helmet (D317: 0 the portrait is taken
+  background, 0 to 3), p_reason (the code of why the last capture was refused, reason.<code>
+  in the texts, or empty), p_lang (the language, D610), p_helmet (D317: 0 the portrait is taken
   without the helmet, 1 with it; changing it takes the portrait again, as "take another").
 
   THE HANDSHAKE is the card's: the page announces itself with AoTPortraitAction("ready-..") as soon as it loads and
@@ -24,8 +25,13 @@
   #dcc590, one brown ink, Cinzel for the titles.
 -->
 <style>
-  @font-face { font-family: "AoT Cinzel"; font-weight: 500; src: url("fonts/cinzel-latin-500-normal.woff2") format("woff2"); }
-  @font-face { font-family: "AoT Cinzel"; font-weight: 700; src: url("fonts/cinzel-latin-700-normal.woff2") format("woff2"); }
+  /* Cinzel draws Latin (latin + latin-ext); Cormorant SC fills Cyrillic in the same family (D770). */
+  @font-face { font-family: "AoT Cinzel"; font-weight: 500; src: url("fonts/cinzel-latin-500-normal.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+  @font-face { font-family: "AoT Cinzel"; font-weight: 500; src: url("fonts/cinzel-latin-ext-500-normal.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+  @font-face { font-family: "AoT Cinzel"; font-weight: 500; src: url("fonts/cormorant-sc-cyrillic-500-normal.woff2") format("woff2"); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+  @font-face { font-family: "AoT Cinzel"; font-weight: 700; src: url("fonts/cinzel-latin-700-normal.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+  @font-face { font-family: "AoT Cinzel"; font-weight: 700; src: url("fonts/cinzel-latin-ext-700-normal.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+  @font-face { font-family: "AoT Cinzel"; font-weight: 700; src: url("fonts/cormorant-sc-cyrillic-700-normal.woff2") format("woff2"); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
   html, body { margin:0; padding:0; width:100%; height:100%; overflow:hidden; background:transparent; color:#4a3220; font-family:Georgia, "Times New Roman", serif; }
   #shade { position:absolute; left:0; top:0; right:0; bottom:0; background:rgba(0,0,0,0.6); }
   #stagebox { position:absolute; left:50%; top:50%; width:900px; height:560px; margin-left:-450px; margin-top:-280px; opacity:0; }
@@ -33,8 +39,8 @@
   .cin { font-family:"AoT Cinzel", Georgia, serif; }
   .abs { position:absolute; }
   #sheet { position:absolute; left:0; top:0; width:900px; height:560px; box-sizing:border-box; background:#dcc590; border:1px solid #4a3220; outline:3px double #4a3220; outline-offset:-9px; }
-  #ptitle { left:0; right:0; top:30px; text-align:center; font-size:24px; font-weight:700; letter-spacing:3px; }
-  #psub { left:0; right:0; top:62px; text-align:center; font-size:14px; font-style:italic; }
+  #ptitle { left:40px; right:40px; white-space:nowrap; overflow:hidden; top:30px; text-align:center; font-size:24px; font-weight:700; letter-spacing:3px; }
+  #psub { left:40px; right:40px; white-space:nowrap; overflow:hidden; top:62px; text-align:center; font-size:14px; font-style:italic; }
   .rule2 { position:absolute; height:3px; border-top:1px solid #4a3220; border-bottom:1px solid #4a3220; }
 
   /* The preview: the portrait over the background picked now. */
@@ -52,7 +58,7 @@
   #tiles { left:470px; top:104px; width:380px; }
   .tile { position:relative; display:inline-block; width:170px; margin:0 16px 14px 0; vertical-align:top; cursor:pointer; }
   .tile .shot { width:130px; height:130px; margin:0 auto; border:1px solid #4a3220; }
-  .tile .lbl { display:block; text-align:center; font-size:12px; letter-spacing:2px; margin-top:5px; }
+  .tile .lbl { display:block; white-space:nowrap; overflow:hidden; text-align:center; font-size:12px; letter-spacing:2px; margin-top:5px; }
   .tile.sel .shot { box-shadow:0 0 0 3px #dcc590, 0 0 0 6px #8e1e17; }
   .tile.sel .lbl { color:#8e1e17; }
 
@@ -60,13 +66,13 @@
   #why { left:7px; right:7px; bottom:7px; display:none; padding:10px 14px; box-sizing:border-box; background:#dcc590; border-top:3px solid #8e1e17; color:#8e1e17; font-size:15px; line-height:20px; font-weight:bold; }
   #note { left:470px; top:454px; width:380px; height:36px; overflow:hidden; font-size:13px; font-style:italic; }
   #note.why { color:#8e1e17; font-style:normal; }
-  #buttons { right:50px; top:498px; text-align:right; } /* D317: no left edge, so it does not cover #helm */
-  .btn { display:inline-block; margin-left:14px; padding:7px 18px; border:1px solid #4a3220; background:#dcc590; color:#4a3220; font-size:13px; letter-spacing:2px; cursor:pointer; }
+  #buttons { right:50px; top:498px; text-align:right; white-space:nowrap; } /* D317: no left edge, so it does not cover #helm */
+  .btn { display:inline-block; overflow:hidden; text-overflow:ellipsis; vertical-align:top; margin-left:14px; padding:7px 18px; border:1px solid #4a3220; background:#dcc590; color:#4a3220; font-size:13px; letter-spacing:2px; cursor:pointer; }
   .btn.main { background:#4a3220; color:#dcc590; }
   .btn.off { opacity:0.4; cursor:default; }
 
   /* D317: the helmet choice, left of the buttons. */
-  #helm { left:50px; top:505px; font-size:13px; letter-spacing:2px; }
+  #helm { left:50px; top:505px; white-space:nowrap; font-size:13px; letter-spacing:2px; }
   #helm .hl { margin-right:10px; }
   .hopt { display:inline-block; margin-right:12px; cursor:pointer; }
   .hopt .dot { display:inline-block; width:10px; height:10px; margin-right:6px; border:1px solid #4a3220; border-radius:6px; vertical-align:-1px; }
@@ -79,15 +85,15 @@
 <div id="shade"></div>
 <div id="stagebox">
   <div id="sheet">
-    <div id="ptitle" class="abs cin">PORTRAIT</div>
-    <div id="psub" class="abs">Your portrait, and the background behind it on the adventurer card</div>
+    <div id="ptitle" class="abs cin" data-t="portrait.title"></div>
+    <div id="psub" class="abs" data-t="portrait.subtitle"></div>
     <div class="rule2" style="left:40px;right:40px;top:88px"></div>
     <div id="pframe" class="abs"><div id="big" class="shot"></div><div id="why" class="abs"></div></div>
     <div id="tiles" class="abs"></div>
     <div id="note" class="abs"></div>
-    <div id="helm" class="abs cin"><span class="hl">HELMET</span><span id="hoff" class="hopt"><span class="dot"></span>OFF</span><span id="hon" class="hopt"><span class="dot"></span>ON</span></div>
+    <div id="helm" class="abs cin"><span class="hl" data-t="portrait.helmet"></span><span id="hoff" class="hopt"><span class="dot"></span><span data-t="portrait.helmet.off"></span></span><span id="hon" class="hopt"><span class="dot"></span><span data-t="portrait.helmet.on"></span></span></div>
     <div id="buttons" class="abs">
-      <span id="bretake" class="btn cin">TAKE ANOTHER</span><span id="bcancel" class="btn cin">CANCEL</span><span id="bconfirm" class="btn main cin">CONFIRM</span>
+      <span id="bretake" class="btn cin" data-t="portrait.retake"></span><span id="bcancel" class="btn cin" data-t="portrait.cancel"></span><span id="bconfirm" class="btn main cin" data-t="portrait.confirm"></span>
     </div>
   </div>
 </div>
@@ -96,7 +102,40 @@
 (function () {
   "use strict";
 
-  var NAMES = ["Card", "Nordic Ruins", "Soul Cairn", "Word Wall"];
+  // The English of the page: every text it draws, by key. lang/ENGLISH.css holds the same pairs for the translator.
+  var EN = {
+    "portrait.title": "PORTRAIT",
+    "portrait.subtitle": "Your portrait, and the background behind it on the adventurer card",
+    "portrait.helmet": "HELMET",
+    "portrait.helmet.off": "OFF",
+    "portrait.helmet.on": "ON",
+    "portrait.retake": "TAKE ANOTHER",
+    "portrait.cancel": "CANCEL",
+    "portrait.confirm": "CONFIRM",
+    "portrait.bg.0": "CARD",
+    "portrait.bg.1": "NORDIC RUINS",
+    "portrait.bg.2": "SOUL CAIRN",
+    "portrait.bg.3": "WORD WALL",
+    "portrait.none": "No portrait yet.",
+    "portrait.earlier": "The new portrait from before is still here, kept only when you confirm.",
+    "portrait.kept": "Your portrait is kept as it was.",
+    "portrait.flat": "The backgrounds need a cut-out portrait, and this setup takes a plain one. The portrait on plain paper works.",
+    "portrait.new": "New portrait: kept only when you confirm.",
+    "portrait.pick": "Pick a background, or take another portrait.",
+    "reason.busy": "A portrait was still being taken. Wait a moment and take it again.",
+    "reason.menu": "A menu was open. Close it and take the portrait again.",
+    "reason.firstperson": "The portrait needs the plain third-person view: not on a mount, at furniture or in the free camera.",
+    "reason.camera": "The camera did not stay where the portrait needs it. Take it again; if it repeats, the camera of another mod is moving it.",
+    "reason.face": "Your character is turned away from the camera. Face the camera and take it again.",
+    "reason.faded": "The camera is too close to a wall behind you. Step away from the wall and take it again.",
+    "reason.load": "A game was loading. Take the portrait again.",
+    "reason.other": "The portrait could not be taken. Take it again.",
+    "reason.switch": "Switch to the third-person view and take it again.",
+    "reason.third": "The portrait needs the plain third-person view.",
+    "reason.none": "The portrait was not taken. Face the camera and take it again."
+  };
+
+  var BACKGROUNDS = 4;
   var SIL = '<svg viewBox="0 0 24 24" fill="none" stroke="#4a3220" stroke-width="0.8"><circle cx="12" cy="8" r="4"></circle><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8"></path></svg>';
 
   var S = {};
@@ -132,6 +171,151 @@
     }
     return out;
   }
+  // ------------------------------------------------------------------- language (D610 to D612)
+  // EN above is the page's own English and the fallback of every key. Another language is lang/<CODE>.css beside the
+  // page (UTF-8): one CSS custom property per key, named "--" and the key with "-" for ".", holding one quoted text
+  // (D630); the code comes in the payload (p_lang). The file is data and never runs as script: CSS that does not parse
+  // loses that declaration and the engine reads on, so no translation file can raise a script error (a lang/<CODE>.js
+  // with a syntax error took the game down on Magelight UI, f20-e2). A file that is absent, gives no key, or takes
+  // longer than LANG_MS leaves English; a key that is absent, empty, not one quoted text, or whose {markers} are not
+  // those of EN is English, key by key. The payloads that come while the file loads wait for it, in order.
+  var LANG_MS = 1500;
+  var D = {}, langCode = "", langState = "none", langBusy = false, langCount = "", waiting = [], langLink = null;
+  function marks(text) { var m = String(text).match(/\{[a-z]+\}/g); return m === null ? "" : m.sort().join(""); }
+  function has(key) { return EN.hasOwnProperty(key); }
+  function raw(key) { return D.hasOwnProperty(key) ? D[key] : (has(key) ? EN[key] : ""); }
+  function tx(key, args) {
+    return raw(key).replace(/\{([a-z]+)\}/g, function (m, k) { return args && args.hasOwnProperty(k) ? String(args[k]) : m; });
+  }
+  function applyStatic() {
+    var list = document.querySelectorAll("[data-t]");
+    for (var i = 0; i < list.length; i++) { list[i].textContent = raw(list[i].getAttribute("data-t")); }
+  }
+  // a code point as a string, ES5 (no String.fromCodePoint)
+  function fromCode(n) {
+    if (n < 0x10000) { return String.fromCharCode(n); }
+    n -= 0x10000;
+    return String.fromCharCode(0xD800 + (n >> 10), 0xDC00 + (n & 0x3FF));
+  }
+  // the text of one CSS string as the engine gives the property back; "" for none, null for anything that is not one
+  // quoted text (a declaration that swallowed the next one, a bare word)
+  function cssText(value) {
+    var v = String(value).replace(/^\s+|\s+$/g, ""), m;
+    if (v === "") { return ""; }
+    m = /^"((?:[^"\\\n]|\\[\s\S])*)"$/.exec(v) || /^'((?:[^'\\\n]|\\[\s\S])*)'$/.exec(v);
+    if (m === null) { return null; }
+    return m[1].replace(/\\([0-9a-fA-F]{1,6})[ \t\n]?|\\\n|\\([\s\S])/g, function (all, hex, ch) {
+      if (hex) {
+        var n = parseInt(hex, 16);
+        return n > 0 && n <= 0x10FFFF && (n < 0xD800 || n > 0xDFFF) ? fromCode(n) : "\uFFFD";
+      }
+      return ch === undefined ? "" : ch;
+    });
+  }
+  function takeStrings() {
+    var cs = window.getComputedStyle(document.documentElement), ok = 0, bad = 0, missing = 0, k, v;
+    D = {};
+    for (k in EN) {
+      if (!has(k)) { continue; }
+      v = cssText(cs.getPropertyValue("--" + k.replace(/\./g, "-")));
+      if (v === "") { missing += 1; continue; }
+      if (v === null || marks(v) !== marks(EN[k])) { bad += 1; continue; }
+      D[k] = v; ok += 1;
+    }
+    langCount = "|keys=" + ok + "|missing=" + missing + "|bad=" + bad;
+    return ok;
+  }
+  function dropLink() {
+    if (langLink !== null && langLink.parentNode) { langLink.parentNode.removeChild(langLink); }
+    langLink = null;
+  }
+  function logLang() { send("AoTPortraitLog", "lang|" + (langCode === "" ? "EN" : langCode) + "|" + langState + langCount); }
+  function setLang(value, then) {
+    var code = String(value).toUpperCase(), over = false;
+    if (!/^[A-Z][A-Z0-9_\-]{0,31}$/.test(code)) { code = ""; }
+    if (code === langCode) { then(); return; }
+    langCode = code; langCount = ""; D = {};
+    dropLink();
+    if (code === "") { langState = "none"; applyStatic(); then(); return; }
+    langState = "loading"; langBusy = true;
+    function end(state) {
+      if (langCode !== code) { return; }
+      langState = state; applyStatic();
+      if (over) { redraw(); logLang(); return; }   // the file came after the wait
+      over = true; langBusy = false;
+      then();
+      while (!langBusy && waiting.length) { waiting.shift()(); }
+    }
+    var l = document.createElement("link");
+    l.rel = "stylesheet";
+    l.onload = function () {
+      if (langLink !== l) { return; }
+      try { end(takeStrings() > 0 ? "ok" : "broken"); } catch (err) { D = {}; end("broken"); }
+    };
+    l.onerror = function () { if (langLink === l) { end("absent"); } };
+    l.href = "lang/" + code + ".css";
+    langLink = l;
+    document.getElementsByTagName("head")[0].appendChild(l);
+    window.setTimeout(function () { if (!over) { end("timeout"); } }, LANG_MS);
+  }
+  // ------------------------------------------------------------------- fitting (D613)
+  // Every label has a box. The text takes its size when it fits; a longer one gets smaller, down to a floor; past the
+  // floor it ends in "..." and the whole text is its title. The log line says what was cut (cut=) and what still runs
+  // out of its box (over=).
+  var fitOver = [], fitCut = [];
+  function fitsIn(e, tall) { return e.scrollWidth <= e.clientWidth + 1 && (!tall || e.scrollHeight <= e.clientHeight + 2); }
+  function nameOf(e) { return e.id || e.getAttribute("data-t") || e.className || e.tagName; }
+  function cutText(e, tall) {
+    var full = e.textContent, lo = 0, hi = full.length, mid;
+    while (lo < hi) {
+      mid = Math.ceil((lo + hi) / 2);
+      e.textContent = full.substring(0, mid).replace(/[ ,.]+$/, "") + "...";
+      if (fitsIn(e, tall)) { lo = mid; } else { hi = mid - 1; }
+    }
+    e.textContent = full.substring(0, lo).replace(/[ ,.]+$/, "") + "...";
+    e.title = full;
+    fitCut.push(nameOf(e));
+  }
+  function fitText(e, max, min, tall) {
+    var size = max;
+    e.title = ""; e.style.fontSize = size + "px";
+    while (size > min && !fitsIn(e, tall)) { size -= 0.5; e.style.fontSize = size + "px"; }
+    if (!fitsIn(e, tall) && e.children.length === 0) { cutText(e, tall); }
+    if (!fitsIn(e, tall)) { fitOver.push(nameOf(e)); }
+  }
+  function fitAll(selector, max, min, tall) {
+    var list = document.querySelectorAll(selector);
+    for (var i = 0; i < list.length; i++) { fitText(list[i], max, min, tall); }
+  }
+  function logFits() { send("AoTPortraitLog", "text|over=" + fitOver.join(",") + "|cut=" + fitCut.join(",")); }
+  function redraw() { draw(); }
+  // the helmet choice and the buttons share one row of 800: the letters lose their spacing, then their size
+  function fitRow() {
+    var steps = [[13, 2, 18], [13, 1, 16], [12, 0.5, 14], [11, 0, 12], [10, 0, 10], [9, 0, 8]], i, j, b = ["bretake", "bcancel", "bconfirm"], e;
+    for (i = 0; i < steps.length; i++) {
+      byId("helm").style.fontSize = steps[i][0] + "px"; byId("helm").style.letterSpacing = steps[i][1] + "px";
+      for (j = 0; j < 3; j++) {
+        e = byId(b[j]); e.style.maxWidth = "none"; e.title = "";
+        e.style.fontSize = steps[i][0] + "px"; e.style.letterSpacing = steps[i][1] + "px";
+        e.style.paddingLeft = steps[i][2] + "px"; e.style.paddingRight = steps[i][2] + "px";
+      }
+      if (byId("helm").offsetWidth + byId("buttons").offsetWidth <= 784) { return; }
+    }
+    for (j = 0; j < 3; j++) {
+      e = byId(b[j]); e.style.maxWidth = "140px";
+      if (e.scrollWidth > e.clientWidth) { e.title = e.textContent; fitCut.push(b[j]); }
+    }
+    if (byId("helm").offsetWidth + byId("buttons").offsetWidth > 800) { fitOver.push("row"); }
+  }
+  function fitLabels() {
+    fitAll("#ptitle", 24, 14); fitAll("#psub", 14, 10); fitAll(".lbl", 12, 8); fitAll("#note", 13, 9.5, true);
+    fitRow();
+    if (byId("why").offsetHeight > 340) { fitOver.push("why"); }
+    var line = fitOver.join(",") + "|" + fitCut.join(",");
+    if (line !== lastFits) { lastFits = line; logFits(); }
+  }
+  var lastFits = "none";
+  if (document.fonts && document.fonts.ready) { document.fonts.ready.then(function () { if (S["p_name"] !== undefined) { fitOver = []; fitCut = []; fitLabels(); } }); }
   function val(key) { return S[key] === undefined ? "" : String(S[key]); }
   function okFile(f) { return /^[A-Za-z0-9_\-]+\.png$/.test(f); }
   function fit() {
@@ -176,6 +360,7 @@
   }
 
   function draw() {
+    fitOver = []; fitCut = []; applyStatic();
     var fresh = val("p_new"), current = val("p_current");
     var file = okFile(fresh) ? fresh : (okFile(current) ? current : "");
     if (file !== photo) { photoState = file === "" ? "none" : "loading"; }
@@ -193,7 +378,7 @@
     var flat = (known === "flat");
     var pick = full ? picked : 0;
     if (!full && file !== "") { byId("big").className = "shot bg0"; }
-    var count = full ? NAMES.length : 1;
+    var count = full ? BACKGROUNDS : 1;
     var line = "tiles|" + count + "|" + (file === "" ? "none" : file) + "|" + (known === "" ? "none" : known);
     if (line !== lastTiles) { lastTiles = line; send("AoTPortraitLog", line); }
     for (var i = 0; i < count; i++) {
@@ -208,12 +393,14 @@
       }
       var lbl = document.createElement("span");
       lbl.className = "lbl cin";
-      lbl.textContent = NAMES[i].toUpperCase();
+      lbl.textContent = tx("portrait.bg." + i);
       tile.appendChild(lbl);
       tile.onclick = (function (n) { return function () { if (!busy) { picked = n; draw(); } }; }(i));
       host.appendChild(tile);
     }
-    var note = byId("note"), why = val("p_reason");
+    // D611: p_reason is a code; one the page does not know is "other"
+    var code = val("p_reason").toLowerCase();
+    var note = byId("note"), why = code === "" ? "" : tx(has("reason." + code) ? "reason." + code : "reason.other");
     var whyBox = byId("why");
     if (why !== "") {
       whyBox.textContent = why; whyBox.style.display = "block";
@@ -222,15 +409,15 @@
       whyBox.style.display = "none"; whyBox.textContent = "";
     }
     if (why !== "") {
-      note.className = "abs"; note.textContent = file === "" ? "No portrait yet." : (okFile(fresh) ? "The new portrait from before is still here, kept only when you confirm." : "Your portrait is kept as it was.");
+      note.className = "abs"; note.textContent = tx(file === "" ? "portrait.none" : (okFile(fresh) ? "portrait.earlier" : "portrait.kept"));
     } else if (flat) {
-      note.className = "abs"; note.textContent = "The backgrounds need a cut-out portrait, and this setup takes a plain one. The portrait on plain paper works.";
+      note.className = "abs"; note.textContent = tx("portrait.flat");
     } else if (okFile(fresh)) {
-      note.className = "abs"; note.textContent = "New portrait: kept only when you confirm.";
+      note.className = "abs"; note.textContent = tx("portrait.new");
     } else if (file === "") {
-      note.className = "abs"; note.textContent = "No portrait yet.";
+      note.className = "abs"; note.textContent = tx("portrait.none");
     } else {
-      note.className = "abs"; note.textContent = "Pick a background, or take another portrait.";
+      note.className = "abs"; note.textContent = tx("portrait.pick");
     }
     var off = busy ? " off" : "";
     byId("bconfirm").className = "btn main cin" + off;
@@ -238,6 +425,7 @@
     byId("bretake").className = "btn cin" + off;
     byId("hoff").className = "hopt" + (helmet === 0 ? " sel" : "") + off;
     byId("hon").className = "hopt" + (helmet === 1 ? " sel" : "") + off;
+    fitLabels();
   }
 
   function act(word) {
@@ -258,12 +446,27 @@
   byId("hoff").onclick = function () { setHelmet(0); };
   byId("hon").onclick = function () { setHelmet(1); };
 
+  // D631: what Papyrus calls never throws back into the engine (an InteropCall that throws is reported by the backend,
+  // not by window.onerror)
   window.AoTOnPortrait = function (payload) {
     try {
-      S = parse(payload);
+      if (langBusy) { waiting.push(function () { onPayload(payload); }); return; }
+      onPayload(payload);
+    } catch (err) {
+      later("js-error: " + err.message + " in AoTOnPortrait");
+    }
+  };
+  function onPayload(payload) {
+    var d = parse(payload);
+    if (d["p_lang"] === undefined) { render(payload, d); return; }
+    setLang(d["p_lang"], function () { render(payload, d); logLang(); });
+  }
+  function render(payload, d) {
+    try {
+      S = d; lastFits = "none";
       var h = parseInt(S["hotkey"], 10); if (h > 0) { hotkey = h; }
       var b = parseInt(S["p_bg"], 10);
-      picked = (b >= 0 && b < NAMES.length) ? b : 0;
+      picked = (b >= 0 && b < BACKGROUNDS) ? b : 0;
       helmet = S["p_helmet"] === "1" ? 1 : 0;
       busy = false;
       fit(); draw();
@@ -277,9 +480,12 @@
       byId("stagebox").className = "";
       send("AoTPortraitLog", "render error: " + err.message);
     }
-  };
+  }
 
-  window.onerror = function (message, source, line) { send("AoTPortraitLog", "js-error: " + message + " at " + line); return false; };
+  // D631: an error the page leaves uncaught stops here. The line to Papyrus leaves after the error is over, never from
+  // inside it, and true marks it handled, so the engine does not report it on (the console of the backend).
+  function later(text) { window.setTimeout(function () { send("AoTPortraitLog", text); }, 0); }
+  window.onerror = function (message, source, line) { later("js-error: " + message + " at " + line); return true; };
   window.onresize = fit;
   // Esc and the portrait key close the page as cancel (AoT_Card.psc listens to both too).
   document.onkeydown = function (ev) {
@@ -293,6 +499,7 @@
     tries += 1;
     if (tries < 50) { window.setTimeout(announce, 100); }
   }
+  applyStatic();
   fit();
   announce();
 }());

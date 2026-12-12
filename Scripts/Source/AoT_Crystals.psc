@@ -68,11 +68,11 @@ Bool Function GiveLarge(AoT_Contract akContract, Actor akVictim, String asWhy) G
 	Int lvl = Level(akContract.Band)
 	MiscObject cr = Crystal(lvl, True)
 	If !cr
-		Debug.Trace("[AoT-F17e6] no large crystal for band " + akContract.Band + " level " + lvl + " on " + akContract)
+		Debug.Trace("[AoT] no large crystal for band " + akContract.Band + " level " + lvl + " on " + akContract)
 		Return False
 	EndIf
 	akVictim.AddItem(cr, 1, True)
-	AoT_Core.Log("[AoT-F17e6] large " + asWhy + " lvl=" + lvl + " band=" + akContract.Band + " victim=" + akVictim + " q=" + akContract)
+	AoT_Core.Log("[AoT] large " + asWhy + " lvl=" + lvl + " band=" + akContract.Band + " victim=" + akVictim + " q=" + akContract)
 	Return True
 EndFunction
 
@@ -80,12 +80,12 @@ Function Arm(AoT_Contract akContract) Global
 	{The contract opened: its note alias listens to every kill until Disarm. The count starts at 0.}
 	Alias a = akContract.GetAlias(4)
 	If !a
-		Debug.Trace("[AoT-F17e6] Arm: no note alias on " + akContract)
+		Debug.Trace("[AoT] Arm: no note alias on " + akContract)
 		Return
 	EndIf
 	StorageUtil.SetIntValue(akContract, "aot_crystal_small_count", 0)
 	PO3_Events_Alias.RegisterForActorKilled(a)
-	AoT_Core.Log("[AoT-F17e6] armed " + akContract + " band=" + akContract.Band + " dungeon=" + akContract.DungeonLocation())
+	AoT_Core.Log("[AoT] armed " + akContract + " band=" + akContract.Band + " dungeon=" + akContract.DungeonLocation())
 EndFunction
 
 Function Disarm(AoT_Contract akContract) Global
@@ -96,7 +96,7 @@ Function Disarm(AoT_Contract akContract) Global
 	EndIf
 	Int n = StorageUtil.GetIntValue(akContract, "aot_crystal_small_count", 0)
 	StorageUtil.UnsetIntValue(akContract, "aot_crystal_small_count")
-	AoT_Core.Log("[AoT-F17e6] disarmed " + akContract + " small=" + n)
+	AoT_Core.Log("[AoT] disarmed " + akContract + " small=" + n)
 EndFunction
 
 Bool Function IsOurs(Actor akKiller, Actor akPlayer) Global
@@ -133,7 +133,7 @@ Function OnKill(AoT_Contract akContract, Actor akVictim, Actor akKiller) Global
 	EndIf
 	Actor pl = Game.GetPlayer()
 	If !IsOurs(akKiller, pl)
-		AoT_Core.Log("[AoT-F17e6] kill not ours victim=" + akVictim + " killer=" + akKiller + " q=" + akContract)
+		AoT_Core.Log("[AoT] kill not ours victim=" + akVictim + " killer=" + akKiller + " q=" + akContract)
 		Return
 	EndIf
 	String path = TablePath()
@@ -142,20 +142,20 @@ Function OnKill(AoT_Contract akContract, Actor akVictim, Actor akKiller) Global
 		Return
 	EndIf
 	If JsonUtil.GetIntValue(path, "aot_crystal_creature_only", 1) == 1 && akVictim.HasKeyword(Game.GetForm(0x00013794) as Keyword)
-		AoT_Core.Log("[AoT-F17e6] kill skipped (ActorTypeNPC) victim=" + akVictim + " q=" + akContract)
+		AoT_Core.Log("[AoT] kill skipped (ActorTypeNPC) victim=" + akVictim + " q=" + akContract)
 		Return
 	EndIf
 	Int band = akContract.Band
 	Int cap = _BandInt("aot_crystal_cap_by_band", band, 0)
 	Int had = StorageUtil.GetIntValue(akContract, "aot_crystal_small_count", 0)
 	If had >= cap
-		AoT_Core.Log("[AoT-F17e6] cap reached " + had + "/" + cap + " victim=" + akVictim + " q=" + akContract)
+		AoT_Core.Log("[AoT] cap reached " + had + "/" + cap + " victim=" + akVictim + " q=" + akContract)
 		Return
 	EndIf
 	Int chance = _BandInt("aot_crystal_chance_by_band", band, 0)
 	Int roll = Utility.RandomInt(1, 100)
 	If roll > chance
-		AoT_Core.Log("[AoT-F17e6] no drop roll=" + roll + " chance=" + chance + " victim=" + akVictim + " q=" + akContract)
+		AoT_Core.Log("[AoT] no drop roll=" + roll + " chance=" + chance + " victim=" + akVictim + " q=" + akContract)
 		Return
 	EndIf
 	Int lo = _BandInt("aot_crystal_min_by_band", band, 1)
@@ -172,12 +172,12 @@ Function OnKill(AoT_Contract akContract, Actor akVictim, Actor akKiller) Global
 	EndIf
 	MiscObject cr = Crystal(Level(band), False)
 	If !cr || n <= 0
-		Debug.Trace("[AoT-F17e6] no small crystal for band " + band + " on " + akContract)
+		Debug.Trace("[AoT] no small crystal for band " + band + " on " + akContract)
 		Return
 	EndIf
 	akVictim.AddItem(cr, n, True)
 	StorageUtil.SetIntValue(akContract, "aot_crystal_small_count", had + n)
-	AoT_Core.Log("[AoT-F17e6] small n=" + n + " total=" + (had + n) + "/" + cap + " roll=" + roll + " chance=" + chance + " lvl=" + Level(band) + " victim=" + akVictim + " q=" + akContract)
+	AoT_Core.Log("[AoT] small n=" + n + " total=" + (had + n) + "/" + cap + " roll=" + roll + " chance=" + chance + " lvl=" + Level(band) + " victim=" + akVictim + " q=" + akContract)
 EndFunction
 
 Int Function TradeIn() Global
@@ -208,6 +208,6 @@ Int Function TradeIn() Global
 	If gold > 0
 		pl.AddItem(Game.GetForm(0x0000000F), gold)
 	EndIf
-	AoT_Core.Log("[AoT-F17e6] trade crystals=" + count + " gold=" + gold)
+	AoT_Core.Log("[AoT] trade crystals=" + count + " gold=" + gold)
 	Return gold
 EndFunction

@@ -11,6 +11,8 @@ No properties need filling: every lookup is by form file at runtime.}
 Int _tick = 0
 
 Event OnInit()
+    ; D1056: the first tick syncs the dialogue globals
+    _tick = 6
     RegisterForSingleUpdate(3.0)
 EndEvent
 
@@ -83,11 +85,14 @@ Function EnsureAttendant() Global
     ref (index 5 of the hall row in halls.json) is adopted, restored when dead, disabled or out of the hall, and a ref
     of the base the script created in a 1.0/1.1 save is removed (AoT_Hall.WatchNpc). Nothing is placed, moved back
     to the counter or held with SetDontMove any more.}
+    ; Fase 19 etapa 15 (D693): the base is the one of the hall's style (aot_hall_staff_<hall> in halls.json, index 0),
+    ; and the ref of today's base a hall no longer uses is retired first (AoT_Hall.RetireOld)
     Int i = AoT_Exam.HallIndexOfPlayer()
     If i < 0 || !Game.IsPluginInstalled("AdventurersOfTamriel.esp")
         Return
     EndIf
-    ActorBase base = Game.GetFormFromFile(0x000D99, "AdventurersOfTamriel.esp") as ActorBase
+    AoT_Hall.RetireOld(i)
+    ActorBase base = AoT_Hall.StaffBase(i, 0, 0x000D99)
     Actor a = AoT_Hall.WatchNpc(i, 1, 5, base, "aot_att_ref_", "Attendant")
     If a && StorageUtil.GetFormValue(None, "aot_att_ref", None) != a
         StorageUtil.SetFormValue(None, "aot_att_ref", a)
@@ -104,6 +109,10 @@ Function NewLoad()
     (Fase 17 etapa 3, D137).}
     _warned = ""
     _jsonPending = True
+    ; D1056: the prompts read the talk quest's copy of each text display global (the founding fee, the bed price), and
+    ; after a load that copy is only renewed by SyncGlobals, every 7th tick: the first talk could show "[...]". The tick
+    ; that MarkListDirty brings forward to now syncs them.
+    _tick = 6
     ; D440: a name written on a location is lost with the load, so the lines of the abandon list are written again
     MarkListDirty("load")
 EndFunction
@@ -151,7 +160,9 @@ Function CheckJsonOnce()
         miss = StringUtil.Substring(miss, at + 1)
         at = StringUtil.Find(miss, "\n")
     EndWhile
-    Debug.MessageBox("Adventurers of Tamriel cannot run: these files are missing or unreadable in Data/Config/AdventurersOfTamriel/\n" + list + "Install the mod again with its installer (the folder must keep that exact path, and on Linux the same upper and lower case). Wrye Bash skips the Config folder unless the package has Has Extra Directories ticked.")
+    ; D600: the two sentences are keys of their own; the list of files stays between them
+    String head = AoT_Core.T("$AoT_Msg_ConfigMissing", "Adventurers of Tamriel cannot run: these files are missing or unreadable in Data/Config/AdventurersOfTamriel/")
+    Debug.MessageBox(head + "\n" + list + AoT_Core.T("$AoT_Msg_ConfigReinstall", "Install the mod again with its installer (the folder must keep that exact path, and on Linux the same upper and lower case). Wrye Bash skips the Config folder unless the package has Has Extra Directories ticked."))
 EndFunction
 
 Function _WarnOnce(String asKey, String asLine)
@@ -200,7 +211,7 @@ Function ProbeReport() Global
         If g
             gv = g.GetValue()
         EndIf
-        Debug.Trace("[AoT-PROBE] band " + b + " fee=" + FeeForBand(b) + " paid=" + AoT_Core.IsBandPaid(b) + " global=" + gv + " show=" + ShouldShowFee(b))
+        Debug.Trace("[AoT-PROBE] band " + b + " fee=" + FeeForBand(b, HallHoldHere()) + " paid=" + AoT_Core.IsBandPaid(b) + " global=" + gv + " show=" + ShouldShowFee(b))
         b += 1
     EndWhile
     Debug.Trace("[AoT-PROBE] open=" + FirstOpenContractId() + " gold=" + Game.GetPlayer().GetGoldAmount() + " head=" + HasHeadhunter() + " mmh=" + HasMMH() + " ref=" + (StorageUtil.GetFormValue(None, "aot_att_ref", None)))
@@ -238,7 +249,7 @@ Function PayFee(Int aiBand)
         Debug.Trace("[AoT] Attendant PayFee: bad band " + aiBand)
         Return
     EndIf
-    Int cost = FeeForBand(aiBand)
+    Int cost = FeeForBand(aiBand, HallHoldHere())
     If cost < 0
         Debug.Trace("[AoT] Attendant PayFee: fee missing for band " + aiBand)
         Return
@@ -265,8 +276,9 @@ Function PayFee(Int aiBand)
     AoT_Core.Log("[AoT] Attendant PayFee band=" + aiBand + " cost=" + cost + " gold " + goldBefore + " -> " + goldAfter)
 EndFunction
 
-Int Function FeeForBand(Int aiBand) Global
-    {Gold cost of the fee for this band; -1 on missing key or bad band.}
+Int Function FeeForBand(Int aiBand, String asHold = "") Global
+    {Gold cost of the fee for this band; -1 on missing key or bad band. asHold is the hold of the hall that charges it
+    (HallHoldHere); "" reads the fee of no hall in particular, the value every hall had before Fase 19 etapa M6.}
     If aiBand < 0 || aiBand > AoT_Core.MaxBand()
         Return -1
     EndIf
@@ -277,8 +289,14 @@ Int Function FeeForBand(Int aiBand) Global
     EndIf
     ; D077: the settings page scales every fee (0 = no fee at all, a free band is never charged)
     Int fee = AoT_Core.ScaleByOption(JsonUtil.IntListGet(path, "aot_fee_by_band", aiBand), AoT_Core.FeeMultiplier())
-    ; D231: then the rank bonus takes a percentage off (a positive fee never goes down to 0 by it)
-    Return AoT_Core.ApplyPercent(fee, -AoT_Core.RankBonus("aot_bonus_fee_pct"))
+    ; D231: then the rank bonus takes a percentage off (a positive fee never goes down to 0 by it); D675: times the
+    ; multiplier of a double or triple rank bonus scroll while it lasts
+    Int cost = AoT_Core.ApplyPercent(fee, -AoT_Core.RankBonus("aot_bonus_fee_pct") * AoT_Shop.BoostMult())
+    ; Fase 19 etapa M6 (D814): after MQ20 the Markarth hall charges the percentage aot_mq_markarth_fee_pct of the fee
+    If asHold == "Markarth" && StorageUtil.GetIntValue(None, "aot_mq_markarth", 0) == 1
+        cost = AoT_Core.ApplyPercent(cost, JsonUtil.GetIntValue(path, "aot_mq_markarth_fee_pct", 100) - 100)
+    EndIf
+    Return cost
 EndFunction
 
 Bool Function ShouldShowFee(Int aiBand) Global
@@ -287,7 +305,7 @@ Bool Function ShouldShowFee(Int aiBand) Global
     If AoT_Core.IsBandPaid(aiBand)
         Return False
     EndIf
-    Int cost = FeeForBand(aiBand)
+    Int cost = FeeForBand(aiBand, HallHoldHere())
     If cost <= 0
         Return False
     EndIf
@@ -311,14 +329,18 @@ Bool Function TryAbandonById(Int aiId)
             Return contract.TryAbandon()
         EndIf
     EndIf
-    Bool ok = AoT_Core.AbandonContract(aiId)
-    AoT_Core.Log("[AoT] Attendant Abandon id=" + aiId + " ok=" + ok)
+    ; D547: a Missives contract names its point type, so the ranking loss is the share of what it would give
+    AoT_MissivesAdapter ma = MissivesAdapter()
+    Quest mq = StorageUtil.GetFormValue(None, "aot_missives_q" + aiId, None) as Quest
+    Int ptype = -1
+    If ma && mq
+        ptype = ma.MissiveType(mq)
+    EndIf
+    Bool ok = AoT_Core.AbandonContractTyped(aiId, ptype)
+    AoT_Core.Log("[AoT] Attendant Abandon id=" + aiId + " type=" + ptype + " ok=" + ok)
     ; Fase 15 etapa 1 (D089, R4-3): a Missives contract leaves the journal through the quest's own cleanup stage
-    If ok
-        AoT_MissivesAdapter ma = MissivesAdapter()
-        If ma
-            ma.CleanUpAbandoned(aiId)
-        EndIf
+    If ok && ma
+        ma.CleanUpAbandoned(aiId)
     EndIf
     Return ok
 EndFunction
@@ -430,6 +452,15 @@ Int Function _GlobalId(String asName) Global
     ElseIf asName == "listmore"
         ; Fase 18 etapa 23 (D442): 1 while more than four contracts are open (the line that turns the page)
         Return 0x000FD2
+    ElseIf asName == "pgstate"
+        ; Fase 19 etapa 11 (D561): the player's guild, 0 cannot found, 1 may found, 2 has one (AoT_PlayerGuild.TalkState)
+        Return 0x000FE1
+    ElseIf asName == "pgprice"
+        ; Fase 19 etapa 11 (D561): the price of founding it, shown in the prompt
+        Return 0x000FE2
+    ElseIf asName == "pgneed"
+        ; Fase 19 etapa T (D1051): the companions the founding needs, the player not counted; picks the refusal line
+        Return 0x000FF4
     EndIf
     Return 0x000DA4
 EndFunction
@@ -458,7 +489,7 @@ Function _SetGlobal(String asName, Int aiValue) Global
     GlobalVariable g = Game.GetFormFromFile(_GlobalId(asName), plug) as GlobalVariable
     If g
         g.SetValue(aiValue as Float)
-        If asName == "bedprice" || asName == "fee1" || asName == "fee2" || asName == "fee3" || asName == "fee4" || asName == "fee5"
+        If asName == "bedprice" || asName == "pgprice" || asName == "fee1" || asName == "fee2" || asName == "fee3" || asName == "fee4" || asName == "fee5"
             _ShowGlobal(g)
         EndIf
     Else
@@ -492,9 +523,10 @@ Function SyncGlobals() Global
     ; D077: a fee is offered only for a band the current rank can draw (weight above 0), unpaid, with a price
     Int anyFee = 0
     Int rank = AoT_Core.GetRank()
+    String hold = HallHoldHere()
     Int b = 1
     While b <= AoT_Core.MaxBand()
-        Int c = FeeForBand(b)
+        Int c = FeeForBand(b, hold)
         If c < 0 || AoT_Core.IsBandPaid(b) || AoT_Core.BandWeight(rank, b) <= 0
             c = 0
         EndIf
@@ -552,6 +584,17 @@ Function SyncGlobals() Global
         steward = 1
     EndIf
     _SetGlobal("hassteward", steward)
+    ; Fase 19 etapa 11 (D561): the two topics of the player's guild
+    _SetGlobal("pgprice", AoT_PlayerGuild.Price())
+    Int pg = 0
+    If member == 1
+        pg = AoT_PlayerGuild.TalkState()
+    EndIf
+    _SetGlobal("pgstate", pg)
+    ; Fase 19 etapa T (D1051): the refusal says one or two companions, as the follower manager asks
+    If member == 1 && pg != 2
+        _SetGlobal("pgneed", AoT_PlayerGuild.MinFor(AoT_PlayerGuild.Manager()) - 1)
+    EndIf
     _SetGlobal("abandonpick", StorageUtil.GetIntValue(None, "aot_abandon_pick", 0))
     ; the ladder cut (Fase 8): the exam topic shows when the points enable a promotion that asks for the
     ; room exam and none is running; the plain promotion shows when the cut asks for no exam.
@@ -771,7 +814,7 @@ String Function ContractName(Int aiId) Global
             Return nm
         EndIf
     EndIf
-    Return "Contract " + aiId
+    Return AoT_Core.T1("$AoT_List_Contract{}", "Contract {}", aiId as String)
 EndFunction
 
 Location Function ContractLocation(Int aiId) Global
@@ -818,25 +861,23 @@ EndFunction
 
 Function ShowPicked(Int aiId) Global
     {D432: the line picked says which contract it is before the player confirms: the title, the place and the band.}
-    Debug.MessageBox(ContractTitle(aiId) + "\n" + ContractPlace(aiId) + ", band " + AoT_Core.BandLetter(AoT_Core.ContractBand(aiId)) + "\n\nThis is the contract you would give up.")
+    Debug.MessageBox(ContractTitle(aiId) + "\n" + PlaceAndBand(aiId) + "\n\n" + AoT_Core.T("$AoT_List_WouldGiveUp", "This is the contract you would give up."))
+EndFunction
+
+String Function PlaceAndBand(Int aiId) Global
+    {D600: "<place>, band <letter>", the second line of a contract in the abandon list and in the box of the one picked.}
+    Return AoT_Core.T2("$AoT_List_PlaceBand{}{}", "{}, band {}", ContractPlace(aiId), AoT_Core.BandLetter(AoT_Core.ContractBand(aiId)))
 EndFunction
 
 String Function ShortTitle(String asName) Global
     {D441: a contract's name as the abandon list shows it: without "Missive: " before it and without the labels the board
-    writes after it (" [Band ", " [Above Rank]", " [Near ").}
+    writes after it (" [Band ", " [Above Rank]", " [Near "). D602: the labels in English and as this language writes
+    them (AoT_Core.NoteCut).}
     String nm = asName
     If StringUtil.Find(nm, "Missive: ") == 0
         nm = StringUtil.Substring(nm, 9)
     EndIf
-    Int at = StringUtil.Find(nm, " [Band ")
-    If at > 0
-        nm = StringUtil.Substring(nm, 0, at)
-    EndIf
-    at = StringUtil.Find(nm, " [Above Rank]")
-    If at > 0
-        nm = StringUtil.Substring(nm, 0, at)
-    EndIf
-    at = StringUtil.Find(nm, " [Near ")
+    Int at = AoT_Core.NoteCut(nm)
     If at > 0
         nm = StringUtil.Substring(nm, 0, at)
     EndIf
@@ -884,7 +925,7 @@ String Function ContractPlace(Int aiId) Global
     If loc
         Return loc.GetName()
     EndIf
-    Return "<no location>"
+    Return AoT_Core.T("$AoT_List_NoLocation", "<no location>")
 EndFunction
 
 Int Function FillSlots(Bool abLog = False) Global
@@ -902,7 +943,7 @@ Int Function FillSlots(Bool abLog = False) Global
         MarkListDirty("fill")
     EndIf
     If abLog
-        AoT_Core.Log("[AoT-F15] abandon list n=" + open + " " + sig)
+        AoT_Core.Log("[AoT] abandon list n=" + open + " " + sig)
     EndIf
     ; D105: what the topic list can show, every line, the empty ones too (R4-3 "Empty"); debug log only
     If AoT_Core.DebugLogOn()
@@ -1068,7 +1109,7 @@ Function OpenList(Int aiPage) Global
     If lq && lq.IsRunning() && !held
         String line = _ForceLines(lq)
         StorageUtil.SetStringValue(None, "aot_list_sig", sig)
-        AoT_Core.Log("[AoT-F18e23] list open forced:" + line)
+        AoT_Core.Log("[AoT] list open forced:" + line)
     EndIf
     _SetLineGlobals(open, page)
     String box = ""
@@ -1078,24 +1119,24 @@ Function OpenList(Int aiPage) Global
         StorageUtil.SetIntValue(None, "aot_shown_id_" + k, id)
         If id > 0
             box += k + ". " + StorageUtil.GetStringValue(None, "aot_slot_title_" + k, "") + "\n"
-            box += ContractPlace(id) + ", band " + AoT_Core.BandLetter(AoT_Core.ContractBand(id))
+            String second = PlaceAndBand(id)
             If ContractReady(id)
-                box += ", ready to report"
+                second = AoT_Core.T1("$AoT_List_Ready{}", "{}, ready to report", second)
             EndIf
-            box += "\n"
+            box += second + "\n"
         EndIf
         k += 1
     EndWhile
     If AoT_Core.DebugLogOn()
-        AoT_Core.Log("[AoT-F18e23] list open page=" + page + " n=" + open + " held=" + held + " sig=" + sig + " in " + (Utility.GetCurrentRealTime() - t0) + "s")
+        AoT_Core.Log("[AoT] list open page=" + page + " n=" + open + " held=" + held + " sig=" + sig + " in " + (Utility.GetCurrentRealTime() - t0) + "s")
     EndIf
     If box == ""
         _ReleaseList()
         Return
     EndIf
-    String head = "Your open contracts"
+    String head = AoT_Core.T("$AoT_List_Head", "Your open contracts")
     If open > 4
-        head += " (page " + (page + 1) + " of " + ((open + 3) / 4) + ")"
+        head = AoT_Core.T2("$AoT_List_HeadPage{}{}", "Your open contracts (page {} of {})", (page + 1) as String, ((open + 3) / 4) as String)
     EndIf
     Debug.MessageBox(head + "\n\n" + box)
 EndFunction
@@ -1118,7 +1159,7 @@ Function MarkListDirty(String asWhy) Global
     If a
         a.RegisterForSingleUpdate(0.2)
     EndIf
-    AoT_Core.Log("[AoT-F15e12] list marked why=" + asWhy)
+    AoT_Core.Log("[AoT] list marked why=" + asWhy)
 EndFunction
 
 Function RefreshList() Global
@@ -1177,8 +1218,8 @@ Function RefreshList() Global
         If open > 0 && lq.IsRunning()
             _SetGlobal("listready", 1)
         EndIf
-        AoT_Core.Log("[AoT-F15e13] list refresh pass=" + pass + " why=" + StorageUtil.GetStringValue(None, "aot_list_why", "") + " wasRunning=" + was + " oldLayout=" + oldLayout + " started=" + started + " running=" + lq.IsRunning() + " n=" + open + " forced:" + line)
-        AoT_Core.Log("[AoT-F15e13] list refresh pass=" + pass + " read back:" + _ShownSlots(lq))
+        AoT_Core.Log("[AoT] list refresh pass=" + pass + " why=" + StorageUtil.GetStringValue(None, "aot_list_why", "") + " wasRunning=" + was + " oldLayout=" + oldLayout + " started=" + started + " running=" + lq.IsRunning() + " n=" + open + " forced:" + line)
+        AoT_Core.Log("[AoT] list refresh pass=" + pass + " read back:" + _ShownSlots(lq))
     EndWhile
     StorageUtil.SetFloatValue(None, "aot_list_busy_at", 0.0)
 EndFunction
@@ -1229,7 +1270,7 @@ Function _LogAtSpeech(String asWhat) Global
     If g
         ready = g.GetValueInt()
     EndIf
-    AoT_Core.Log("[AoT-F15e13] at speech " + asWhat + " listRunning=" + (lq && lq.IsRunning()) + " ready=" + ready + _ShownSlots(lq))
+    AoT_Core.Log("[AoT] at speech " + asWhat + " listRunning=" + (lq && lq.IsRunning()) + " ready=" + ready + _ShownSlots(lq))
 EndFunction
 
 AoT_MissivesAdapter Function MissivesAdapter() Global
@@ -1287,7 +1328,8 @@ Function RunAction(Int aiAction, Int aiBand) Global
     Fase 14 etapa 1 (D077): 7 join the guild, 8 mark the exam, 9 report (Fase 14 etapa 2; ours only since etapa 4),
     10 and 11 fill the abandon list, 12 abandon the picked slot, 13 refuse, 14 turn in the Missives quests at their
     Steward stage (R1, Fase 14 etapa 4, D085), 15 rent the bed of the hall (Fase 17 etapa 4, D139), 16 trade in the creature
-    crystals (Fase 17 etapa 6, D143), 17 turn the page of the abandon list (D442), 21 to 24 pick
+    crystals (Fase 17 etapa 6, D143), 17 turn the page of the abandon list (D442), 40 found the player's guild and 41
+    register the companions (Fase 19 etapa 11, D561), 21 to 24 pick
     line 1 to 4. 30 is test surface (D083): take a note of
     the hall board to the player, kind in aiBand.
     Re-syncs the globals after.}
@@ -1387,16 +1429,18 @@ Function RunAction(Int aiAction, Int aiBand) Global
             String cn = ContractName(aid)
             Bool gone = a.TryAbandonById(aid)
             AoT_Core.Log("[AoT] Attendant: abandon slot " + pick + " id " + aid + " ok=" + gone)
-            AoT_Core.Log("[AoT-F15] abandon done q=" + cq + " id=" + aid + " name=" + cn + " ok=" + gone + " state=" + AoT_Core.ContractState(aid) + " points=" + AoT_Core.GetPoints())
+            AoT_Core.Log("[AoT] abandon done q=" + cq + " id=" + aid + " name=" + cn + " ok=" + gone + " state=" + AoT_Core.ContractState(aid) + " points=" + AoT_Core.GetPoints())
         Else
             AoT_Core.Log("[AoT] Attendant: abandon pick " + pick + " is not an open contract")
-            AoT_Core.Log("[AoT-F15] abandon refused pick=" + pick + " id=" + aid)
+            AoT_Core.Log("[AoT] abandon refused pick=" + pick + " id=" + aid)
         EndIf
         StorageUtil.SetIntValue(None, "aot_abandon_pick", 0)
         StorageUtil.UnsetIntValue(None, "aot_abandon_id")
         _ReleaseList()
     ElseIf aiAction == 13
-        AoT_Core.Log("[AoT-F15] abandon kept pick=" + StorageUtil.GetIntValue(None, "aot_abandon_pick", 0))
+        ; D475: what the root topic's two conditions read when the answer ends (debug log)
+        _LogAtSpeech("keep opencount=" + (Game.GetFormFromFile(0x000F24, "AdventurersOfTamriel.esp") as GlobalVariable).GetValueInt())
+        AoT_Core.Log("[AoT] abandon kept pick=" + StorageUtil.GetIntValue(None, "aot_abandon_pick", 0))
         StorageUtil.SetIntValue(None, "aot_abandon_pick", 0)
         StorageUtil.UnsetIntValue(None, "aot_abandon_id")
         _ReleaseList()
@@ -1410,12 +1454,12 @@ Function RunAction(Int aiAction, Int aiBand) Global
         EndIf
         StorageUtil.SetIntValue(None, "aot_abandon_pick", aiAction - 20)
         StorageUtil.SetIntValue(None, "aot_abandon_id", picked)
-        AoT_Core.Log("[AoT-F15] abandon pick slot=" + (aiAction - 20) + " id=" + picked)
+        AoT_Core.Log("[AoT] abandon pick slot=" + (aiAction - 20) + " id=" + picked)
         _LogAtSpeech("pick " + (aiAction - 20))
         If picked > 0 && AoT_Core.ContractState(picked) == 1
             ShowPicked(picked)
         ElseIf picked > 0
-            Debug.MessageBox(ContractTitle(picked) + "\n\nThis contract is no longer open.")
+            Debug.MessageBox(ContractTitle(picked) + "\n\n" + AoT_Core.T("$AoT_List_NoLongerOpen", "This contract is no longer open."))
         EndIf
     ElseIf aiAction == 15
         ; Fase 17 etapa 4 (D139): "I'd like to rent a bed."
@@ -1423,6 +1467,12 @@ Function RunAction(Int aiAction, Int aiBand) Global
     ElseIf aiAction == 16
         ; Fase 17 etapa 6 (D143): "I want to sell my crystals."
         AoT_Crystals.TradeIn()
+    ElseIf aiAction == 40
+        ; Fase 19 etapa 11 (D561): "I want to found my own guild." (Fase 19 etapa T, D1050)
+        AoT_PlayerGuild.Found()
+    ElseIf aiAction == 41
+        ; Fase 19 etapa 11 (D561): "Register my companions."
+        AoT_PlayerGuild.Register()
     ElseIf aiAction == 30
         ; test surface (D083): take a note of the hall board to the player, kind in aiBand (0 ours, 1 Missives, 2 Missives with a Steward)
         ; Fase 16 etapa 13 (D123): a Missives note sits on the Missives board, alias 1, when it is filled

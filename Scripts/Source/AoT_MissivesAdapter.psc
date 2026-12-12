@@ -27,6 +27,7 @@ Event OnUpdateGameTime()
     ApplyTownRule()
     PollOffers()
     PollOpenContracts()
+    UpdateStewardMarkers()
 EndEvent
 
 Function ResolveGlobals()
@@ -118,10 +119,10 @@ Function SettleContract(int aiId, Quest akQuest)
             AoT_Core.LogDelivery(aiId, -1, AoT_Core.ContractBand(aiId), "paid-by-missives", ptype)
         endif
     elseif akQuest.IsStageDone(103)
-        bool ok2 = AoT_Core.ExpireContract(aiId)
+        bool ok2 = AoT_Core.ExpireContractTyped(aiId, MissiveType(akQuest))
         Debug.Trace("[AoT-Missives] poll Expire id=" + aiId + " q=" + akQuest + " ok=" + ok2)
     elseif akQuest.IsStageDone(105)
-        bool ok3 = AoT_Core.ExpireContract(aiId)
+        bool ok3 = AoT_Core.ExpireContractTyped(aiId, MissiveType(akQuest))
         Debug.Trace("[AoT-Missives] poll Fail id=" + aiId + " q=" + akQuest + " ok=" + ok3)
     elseif akQuest.IsStageDone(110)
         bool ok4 = AoT_Core.VoidContract(aiId)
@@ -261,13 +262,14 @@ Int Function DeliverStewardReady()
         Quest q = StorageUtil.GetFormValue(None, "aot_missives_q" + StorageUtil.IntListGet(None, "aot_open", i), None) as Quest
         if IsStewardReady(q)
             bool ok = q.SetStage(100)
-            Debug.Trace("[AoT-F14] report at the attendant q=" + q + " formid=" + q.GetFormID() + " stage100=" + ok)
+            Debug.Trace("[AoT] report at the attendant q=" + q + " formid=" + q.GetFormID() + " stage100=" + ok)
             n += 1
         endif
         i -= 1
     endwhile
     if n > 0
         PollOpenContracts()
+        UpdateStewardMarkers()
     endif
     return n
 EndFunction
@@ -321,7 +323,7 @@ Function ApplyTownRule()
         zeroed += 1
     endif
     if hid > 0 || zeroed > 0
-        Debug.Trace("[AoT-F14] town boards: " + hid + " of " + ids.Length + " disabled now, Low/Med chances set to 0: " + zeroed)
+        Debug.Trace("[AoT] town boards: " + hid + " of " + ids.Length + " disabled now, Low/Med chances set to 0: " + zeroed)
     endif
 EndFunction
 
@@ -329,6 +331,8 @@ Function RegisterOffer(Quest akQuest, int aiBand)
     {Called by the board after a successful Quest.Start(). Offering is not taking.}
     if akQuest
         StorageUtil.SetIntValue(akQuest, "aot_offer_band", aiBand)
+        ; D518: the hall of the board, the fallback of the report marker when the quest's Hold names no hall
+        StorageUtil.SetIntValue(akQuest, "aot_offer_hall", AoT_Exam.HallIndexOfPlayer())
         StorageUtil.FormListAdd(None, "aot_missives_offer", akQuest, False)
         Debug.Trace("[AoT-Missives] offer q=" + akQuest + " band=" + aiBand)
     endif
@@ -345,11 +349,12 @@ Bool Function CleanUpAbandoned(int aiId)
         return false
     endif
     if !q.IsRunning() || q.IsStageDone(100) || q.IsStageDone(105) || q.IsStageDone(110)
-        Debug.Trace("[AoT-F15] abandon missives q=" + q + " id=" + aiId + " left as is (running=" + q.IsRunning() + ")")
+        Debug.Trace("[AoT] abandon missives q=" + q + " id=" + aiId + " left as is (running=" + q.IsRunning() + ")")
         return false
     endif
     bool ok = q.SetStage(110)
-    Debug.Trace("[AoT-F15] abandon missives q=" + q + " id=" + aiId + " stage110=" + ok + " running=" + q.IsRunning())
+    Debug.Trace("[AoT] abandon missives q=" + q + " id=" + aiId + " stage110=" + ok + " running=" + q.IsRunning())
+    UpdateStewardMarkers()
     return ok
 EndFunction
 
@@ -364,6 +369,7 @@ Function RegisterContractQuest(int aiId, Quest akQuest)
             StorageUtil.SetFormValue(None, "aot_missives_note" + aiId, note)
             StorageUtil.SetStringValue(None, "aot_missives_title" + aiId, AoT_Attendant.ShortTitle(note.GetDisplayName()))
         endif
+        WatchStage(akQuest)
         Debug.Trace("[AoT-Missives] register id=" + aiId + " q=" + akQuest)
     endif
 EndFunction
@@ -377,4 +383,171 @@ Bool Function IsAboveRankNote(int aiBand) Global
         endif
     endif
     return false
+EndFunction
+
+; -- Fase 19 etapa 7 (D517 to D519; study D500, D501): the Steward of Missives leaves the journal and the map. At stage 40
+; their fragment shows objective 40 (Collect bounty from the Steward) or 41 (from the Jarl); for a contract of ours both
+; are hidden once shown, and our own objective (AoT_MissivesReportQuest, "Report to the guild") points at the attendant of
+; the hall of the contract's hold. One objective of ours stands for every contract waiting there. It leaves with the
+; report (100), the payment at the Steward (100), the abandon (110) and the failure (105). The stage is heard by PO3
+; (RegisterForQuestStage) and checked again by the hourly poll (a lost event, a save from before). Their records are
+; not edited: the payment line of the Steward and the Jarl stays, and paying there closes the contract as before.
+
+Quest Function ReportQuest() Global
+    return Game.GetFormFromFile(0x000801, "AdventurersOfTamriel_Missives.esp") as Quest
+EndFunction
+
+Function WatchStage(Quest akQuest)
+    {Asks PO3 for the stage changes of a contract quest once (the key marks it; PO3 keeps the registration in the save).}
+    if akQuest && StorageUtil.GetIntValue(akQuest, "aot_stw_watch", 0) == 0
+        PO3_Events_Form.RegisterForQuestStage(self, akQuest)
+        StorageUtil.SetIntValue(akQuest, "aot_stw_watch", 1)
+    endif
+EndFunction
+
+Event OnQuestStageChange(Quest akQuest, Int aiNewStage)
+    if aiNewStage == 40
+        ; their fragment of 40 may run after this event: wait for objective 40 or 41 to show, then hide it
+        int tries = 0
+        while tries < 5 && !akQuest.IsObjectiveDisplayed(40) && !akQuest.IsObjectiveDisplayed(41)
+            Utility.Wait(0.5)
+            tries += 1
+        endwhile
+        Debug.Trace("[AoT-Missives] stage 40 heard q=" + akQuest + " waited=" + tries)
+        UpdateStewardMarkers()
+    elseif aiNewStage >= 100
+        UpdateStewardMarkers()
+    endif
+EndEvent
+
+Bool Function HideStewardObjectives(Quest akQuest)
+    {Hides objective 40 and 41 of a quest at the Steward stage, only once their fragment has shown one of them.}
+    bool hid = false
+    if akQuest.IsObjectiveDisplayed(40)
+        akQuest.SetObjectiveDisplayed(40, false)
+        hid = true
+    endif
+    if akQuest.IsObjectiveDisplayed(41)
+        akQuest.SetObjectiveDisplayed(41, false)
+        hid = true
+    endif
+    if hid
+        Debug.Trace("[AoT-Missives] steward objective hidden q=" + akQuest)
+    endif
+    return hid
+EndFunction
+
+Function UpdateStewardMarkers()
+    {Every open contract at the Steward stage: their objective hidden; ours shown, at the attendant of the hall of the
+    first of them; none left: ours hidden and the quest stopped.}
+    int hall = -2
+    int n = 0
+    int count = StorageUtil.IntListCount(None, "aot_open")
+    int i = 0
+    while i < count
+        Quest q = StorageUtil.GetFormValue(None, "aot_missives_q" + StorageUtil.IntListGet(None, "aot_open", i), None) as Quest
+        if q
+            WatchStage(q)
+            if IsStewardReady(q)
+                HideStewardObjectives(q)
+                n += 1
+                if hall == -2
+                    hall = HallOfQuest(q)
+                endif
+            endif
+        endif
+        i += 1
+    endwhile
+    if n > 0
+        ShowReport(hall)
+    else
+        HideReport()
+    endif
+EndFunction
+
+Int Function HallOfQuest(Quest akQuest)
+    {The hall of the hold of a Missives quest (alias "Hold", read against the nine hold locations of Skyrim.esm in the
+    order of halls.json); else the hall where the board offered it; -1 when neither.}
+    LocationAlias la = akQuest.GetAliasByName("Hold") as LocationAlias
+    if la && la.GetLocation()
+        Location loc = la.GetLocation()
+        Int[] ids = HoldLocationIds()
+        int i = 0
+        while i < ids.Length
+            if Game.GetFormFromFile(ids[i], "Skyrim.esm") == loc
+                return i
+            endif
+            i += 1
+        endwhile
+    endif
+    return StorageUtil.GetIntValue(akQuest, "aot_offer_hall", -1)
+EndFunction
+
+Int[] Function HoldLocationIds() Global
+    {The hold locations of Skyrim.esm, index = hall (Whiterun, Reach, Eastmarch, Pale, Rift, Winterhold, Hjaalmarch,
+    Haafingar, Falkreath; the order of aot_hall_holds).}
+    Int[] ids = new Int[9]
+    ids[0] = 0x016772
+    ids[1] = 0x016769
+    ids[2] = 0x01676A
+    ids[3] = 0x01676D
+    ids[4] = 0x01676C
+    ids[5] = 0x01676B
+    ids[6] = 0x01676E
+    ids[7] = 0x016770
+    ids[8] = 0x01676F
+    return ids
+EndFunction
+
+ObjectReference Function AttendantOfHall(Int aiHall) Global
+    {The attendant of a hall: the plugin's ref at index 5 of the hall row in halls.json.}
+    if aiHall < 0
+        return None
+    endif
+    String path = AoT_Attendant.HallsPath()
+    String plug = JsonUtil.GetStringValue(path, "aot_hall_plugin_" + aiHall, "")
+    int refId = JsonUtil.IntListGet(path, "aot_hall_" + aiHall, 5)
+    if plug == "" || refId <= 0 || !Game.IsPluginInstalled(plug)
+        return None
+    endif
+    return Game.GetFormFromFile(refId, plug) as ObjectReference
+EndFunction
+
+Function ShowReport(Int aiHall)
+    Quest rq = ReportQuest()
+    if rq == None
+        return
+    endif
+    if !rq.IsRunning()
+        rq.Start()
+    endif
+    ReferenceAlias ali = rq.GetAliasByName("Attendant") as ReferenceAlias
+    ObjectReference att = AttendantOfHall(aiHall)
+    if ali
+        if att
+            if ali.GetReference() != att
+                ali.ForceRefTo(att)
+            endif
+        else
+            ali.Clear()
+        endif
+    endif
+    if !rq.IsObjectiveDisplayed(10)
+        rq.SetObjectiveDisplayed(10, true)
+        Debug.Trace("[AoT-Missives] report objective shown hall=" + aiHall + " attendant=" + att)
+    endif
+EndFunction
+
+Function HideReport()
+    Quest rq = ReportQuest()
+    if rq == None || !rq.IsRunning()
+        return
+    endif
+    rq.SetObjectiveDisplayed(10, false)
+    ReferenceAlias ali = rq.GetAliasByName("Attendant") as ReferenceAlias
+    if ali
+        ali.Clear()
+    endif
+    rq.Stop()
+    Debug.Trace("[AoT-Missives] report objective hidden")
 EndFunction

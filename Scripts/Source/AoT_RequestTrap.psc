@@ -7,9 +7,15 @@ death of the player closes nothing. The giver never turns hostile (D276).
 Cleanup (D278): the placed actors are held in a script array, which keeps them persistent, so their ids are never
 reused while the quest knows them. Abandon (105), a retired offer (110) and any Finish disable and delete each of them,
 alive or dead, and drop the array; neither call needs the place loaded. At 100 the bodies are only deleted, not
-disabled, so the engine removes them once they are no longer loaded.
+disabled. Fase 19 etapa 8 conserto 1 (D905, D906): Delete on a body does not wait for the place to unload (the f19-sg6
+retest lost two of three bodies, and the reward in them, 15 s after the delivery), so at 100 an ambush that carried its
+reward hands the bodies to the dispatcher (AoT_RequestDispatchAlias.Keep) instead, and they are deleted when the player is
+out of the place; an ambush sprung by a save without the wallets is deleted at 100 as before.
 Fase 18 etapa 8a1 (D291 to D295): the giver is placed beside the counter of the hall after the start, the player
 leaving the hall retires the offer (alias 6, cell loads), and the giver leaves with the request.
+Fase 19 etapa 8 (D525 to D527): the reward rides with the ambush. When it springs, GoldFor(1, band) goes into the
+inventory of the placed foes, and the delivery pays no gold; an ambush sprung by a save without the wallets is paid at
+the delivery as before.
 Aliases: 0 Hold, 1 Dungeon, 2 Chest, 6 Player, 7 City (the seat of the hold), 8 Giver.}
 
 ; Stages: 10 offered by the giver, 20 go to the place, 30 the ambush sprung, 100 complete, 105 failed or abandoned,
@@ -43,6 +49,10 @@ Int _nFoes = 0
 Bool _sprung = False
 Bool _closing = False
 Bool _groupDead = False
+; D526, D527: the reward of this ambush went into the wallets of the placed foes. A script variable, not a property: a
+; save made before it existed loads it as False, so an ambush sprung by that save is still paid at the delivery.
+Bool _walletPlaced = False
+Int _walletGold = 0
 
 Bool _leaving = False
 
@@ -131,6 +141,7 @@ Function Spring(String asWhy)
 		AoT_Core.Log("[AoT] Request: ambush not placed (no base), " + self)
 		Return
 	EndIf
+	FillWallets()
 	PO3_Events_Form.RegisterForActorKilled(self)
 	SetObjectiveCompleted(20)
 	MirrorStage(30)
@@ -148,6 +159,67 @@ Function Place(Form akBase, Int aiCount, ObjectReference akAt)
 		EndIf
 		i += 1
 	EndWhile
+EndFunction
+
+Function FillWallets()
+	{D526: the reward of the request rides with the ambush, not with the guild: GoldFor(1, band) of this moment (the
+	settings percentage, D403, and the rank bonus, D231) goes into the inventory of the placed foes, split evenly, the
+	remainder on the first. The bodies stay lootable (D278). The flag is set before any gold moves, so a delivery can
+	never pay twice.}
+	_walletPlaced = True
+	_walletGold = AoT_Core.GoldFor(MissionGoldClass(), Band)
+	If _walletGold <= 0 || _nFoes <= 0
+		AoT_Core.Log("[AoT] Request: ambush wallet " + _walletGold + " gold on " + _nFoes + " foes, nothing to carry, " + self)
+		Return
+	EndIf
+	Int share = _walletGold / _nFoes
+	Int rest = _walletGold - share * _nFoes
+	Form septim = Game.GetForm(0x0000000F)
+	String after = ""
+	Int i = 0
+	While i < _nFoes
+		ObjectReference r = _foes[i]
+		Int n = share
+		If i == 0
+			n += rest
+		EndIf
+		If r
+			If n > 0
+				r.AddItem(septim, n, True)
+			EndIf
+			after += " " + r.GetItemCount(septim)
+		EndIf
+		i += 1
+	EndWhile
+	AoT_Core.Log("[AoT] Request: ambush wallet " + _walletGold + " gold on " + _nFoes + " foes, " + share + " each and " + rest + " more on the first, band " + Band + ", after=" + after + ", " + self)
+EndFunction
+
+Bool Function WalletPlaced()
+	{D527: True when this ambush carries the reward; False before the ambush and for one sprung by a save without it.
+	Read by tests.}
+	Return _walletPlaced
+EndFunction
+
+Int Function WalletGold()
+	{D526: the gold put in the wallets of this ambush (0 without them); read by tests.}
+	Return _walletGold
+EndFunction
+
+Int Function DeliveryGold(Int aiClass)
+	{D525: the guild pays nothing at the delivery of an ambush that carried its reward; an ambush sprung by a save
+	without the wallets (D527) is paid as before.}
+	If _walletPlaced
+		Return 0
+	EndIf
+	Return Parent.DeliveryGold(aiClass)
+EndFunction
+
+String Function DeliveryGoldNote(Int aiGold)
+	{D525: the delivery line says 0 and where the reward went.}
+	If _walletPlaced
+		Return (aiGold as String) + ",in-ambush-wallets:" + _walletGold
+	EndIf
+	Return Parent.DeliveryGoldNote(aiGold)
 EndFunction
 
 Int Function PlacedCount()
@@ -205,12 +277,30 @@ Event OnActorKilled(Actor akVictim, Actor akKiller)
 	Deliver()
 EndEvent
 
+Bool Function HandBodies()
+	{D905: the delivery of an ambush that carried its reward leaves the bodies, with the reward, for the player to loot.
+	The quest stops at the delivery, so the dispatcher (always running) holds them until the player is out of the place.
+	False, with a line, when there is no dispatcher: the bodies are deleted as before.}
+	AoT_RequestDispatchAlias d = AoT_RequestGiver.Dispatcher()
+	If !d
+		AoT_Core.Log("[AoT] Request: no dispatcher to keep the bodies, deleted at the delivery, " + self)
+		Return False
+	EndIf
+	d.Keep(_foes, _nFoes, DungeonLocation())
+	Return True
+EndFunction
+
 Function Release(Bool abKeepBodies)
 	{D278: every placed actor leaves with the quest. Disable and Delete act on the reference itself, loaded or not; the
-	array is dropped last, which ends the persistence it gave them.}
+	array is dropped last, which ends the persistence it gave them. D905: at 100, with the reward on the bodies
+	(_walletPlaced), the bodies go to the dispatcher instead of the Delete here.}
 	PO3_Events_Form.UnregisterForActorKilled(self)
+	Bool handed = False
+	If abKeepBodies && _walletPlaced && _nFoes > 0
+		handed = HandBodies()
+	EndIf
 	Int i = 0
-	While i < _nFoes
+	While i < _nFoes && !handed
 		ObjectReference r = _foes[i]
 		If r
 			If !abKeepBodies
@@ -221,11 +311,13 @@ Function Release(Bool abKeepBodies)
 		i += 1
 	EndWhile
 	If _nFoes > 0
-		AoT_Core.Log("[AoT] Request: " + _nFoes + " placed actors released, bodies kept " + abKeepBodies + ", " + self)
+		AoT_Core.Log("[AoT] Request: " + _nFoes + " placed actors released, bodies kept " + abKeepBodies + ", handed " + handed + ", " + self)
 	EndIf
 	_foes = new ObjectReference[1]
 	_nFoes = 0
 	_sprung = False
+	_walletPlaced = False
+	_walletGold = 0
 EndFunction
 
 Function Retire()

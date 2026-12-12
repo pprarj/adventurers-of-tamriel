@@ -22,7 +22,7 @@
   taken now is armed; one taking at a time.
 
   THE CONTRACT with AoT_Card.psc: AoTOnCard (payload in; "c_cursor|1" alone, D159), AoTCardAction ("ready-..",
-  "buy|col|node", "close", "tap-at|U|V"), AoTCardLog ("ack|..", "fit|..", "cursor|..", "render error",
+  "buy|col|node", "close", "tap-at|U|V"), AoTCardLog ("ack|..", "fit|..", "lang|..", "text|..", "cursor|..", "render error",
   "js-error"). c_recent and tK_desc are drawn only
   when they arrive. D156: after every payload's ack and on resize, "fit|anim=|w=|h=|card=l,t,w,h|op=" says where #idcard landed
   on the screen and the computed opacity of #stagebox: the ack counts what was drawn, the fit line says it is seen.
@@ -50,7 +50,8 @@
   it received and draws from that.
 
   Written for the engines of Lodestone's WebUI bridge, Prisma UI and Magelight UI: ES5 only, className only, no
-  external request (the two fonts sit in ./fonts, see OFL.txt there). The finish: flat cream, one brown ink, a
+  external request (the two fonts sit in ./fonts, see OFL.txt there; a translation sits in ./lang, D610; c_lang names
+  it). The finish: flat cream, one brown ink, a
   double frame with cut corners and a running-key band at top and bottom (inline SVG, our own motif); the only red
   is the star that can be taken now (the wax seal left in 1.1.0, D106). The rank is read in STANDING only (D107):
   the right of the header holds the crest of the hold where the player joined (c_hold, D113; ./crest/<file>.png,
@@ -58,16 +59,23 @@
   The TAKEN stamp on the margin reads the state of the picked perk, so it is there after a tab switch or a reopening.
 -->
 <style>
-  @font-face { font-family: "AoT Cinzel"; font-weight: 400; src: url("fonts/cinzel-latin-500-normal.woff2") format("woff2"); }
-  @font-face { font-family: "AoT Cinzel"; font-weight: 500; src: url("fonts/cinzel-latin-500-normal.woff2") format("woff2"); }
-  @font-face { font-family: "AoT Cinzel"; font-weight: 700; src: url("fonts/cinzel-latin-700-normal.woff2") format("woff2"); }
+  /* Cinzel draws Latin (latin + latin-ext); Cormorant SC fills Cyrillic in the same family (D770). */
+  @font-face { font-family: "AoT Cinzel"; font-weight: 400; src: url("fonts/cinzel-latin-500-normal.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+  @font-face { font-family: "AoT Cinzel"; font-weight: 400; src: url("fonts/cinzel-latin-ext-500-normal.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+  @font-face { font-family: "AoT Cinzel"; font-weight: 400; src: url("fonts/cormorant-sc-cyrillic-500-normal.woff2") format("woff2"); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+  @font-face { font-family: "AoT Cinzel"; font-weight: 500; src: url("fonts/cinzel-latin-500-normal.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+  @font-face { font-family: "AoT Cinzel"; font-weight: 500; src: url("fonts/cinzel-latin-ext-500-normal.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+  @font-face { font-family: "AoT Cinzel"; font-weight: 500; src: url("fonts/cormorant-sc-cyrillic-500-normal.woff2") format("woff2"); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+  @font-face { font-family: "AoT Cinzel"; font-weight: 700; src: url("fonts/cinzel-latin-700-normal.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+  @font-face { font-family: "AoT Cinzel"; font-weight: 700; src: url("fonts/cinzel-latin-ext-700-normal.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+  @font-face { font-family: "AoT Cinzel"; font-weight: 700; src: url("fonts/cormorant-sc-cyrillic-700-normal.woff2") format("woff2"); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
   html, body { margin:0; padding:0; width:100%; height:100%; overflow:hidden; background:transparent; color:#4a3220; font-family:Georgia, "Times New Roman", serif; }
   #shade { position:absolute; left:0; top:0; right:0; bottom:0; background:rgba(0,0,0,0.6); }
   #stagebox { position:absolute; left:50%; top:50%; width:1280px; height:800px; margin-left:-640px; margin-top:-400px; opacity:0; }
   #stagebox.ready { opacity:1; }
   .cin { font-family:"AoT Cinzel", Georgia, serif; }
   .abs { position:absolute; }
-  .h3 { font-size:13px; letter-spacing:3px; color:#4a3220; }
+  .h3 { font-size:13px; letter-spacing:3px; color:#4a3220; white-space:nowrap; overflow:hidden; }
   .ok { color:#4a3220; } .no { color:#4a3220; font-style:italic; }
   .rule2 { position:absolute; height:3px; border-top:1px solid #4a3220; border-bottom:1px solid #4a3220; }
   .hr { position:absolute; height:0; border-top:1px solid #4a3220; }
@@ -82,8 +90,8 @@
   .strip { position:absolute; background-image:url("paper.jpg"); background-repeat:no-repeat; }
 
   /* ================================================================ identity */
-  #ctitle { left:0; right:0; top:44px; text-align:center; font-size:24px; font-weight:700; letter-spacing:3px; }
-  #csub { left:0; right:0; top:74px; text-align:center; font-size:13px; font-style:italic; }
+  #ctitle { left:60px; right:60px; white-space:nowrap; overflow:hidden; top:44px; text-align:center; font-size:24px; font-weight:700; letter-spacing:3px; }
+  #csub { left:60px; right:60px; white-space:nowrap; overflow:hidden; top:74px; text-align:center; font-size:13px; font-style:italic; }
   /* The portrait: 200x200, 1:1, unrotated; a silhouette until the card has a picture of the player. */
   #pframe { left:56px; top:110px; width:216px; height:216px; box-sizing:border-box; padding:7px; border:1px solid #4a3220; }
   .mount { position:absolute; width:20px; height:20px; box-sizing:border-box; border-color:#4a3220; border-style:solid; border-width:0; }
@@ -98,30 +106,45 @@
   #portrait.bg3 { background:#dcc590 url("portrait-bg/word-wall.png") center center / cover no-repeat; }
   #fields { left:304px; top:104px; width:500px; }
   .field { position:relative; height:46px; border-bottom:1px dotted #4a3220; margin-bottom:8px; }
-  .flabel { position:absolute; left:0; top:2px; font-size:11px; letter-spacing:3px; }
+  .flabel { position:absolute; left:0; top:2px; width:100%; white-space:nowrap; overflow:hidden; font-size:11px; letter-spacing:3px; }
   .fval { position:absolute; left:0; bottom:3px; font-size:20px; font-style:italic; white-space:nowrap; overflow:hidden; width:100%; }
+  /* D481: a level is waiting (c_lvup), a quiet line at the right of the LEVEL field; no button */
+  #lvup { position:absolute; right:0; bottom:6px; font-size:11px; font-style:italic; white-space:nowrap; display:none; }
   #name { font-family:"AoT Cinzel", Georgia, serif; font-style:normal; font-weight:700; font-size:26px; bottom:1px; }
   #crestbox { left:820px; top:110px; width:260px; text-align:center; }
   #crest { display:none; width:168px; height:168px; margin:0 auto; }
-  #crestname { margin-top:3px; font-size:12px; font-style:italic; line-height:14px; }
-  #fichas { left:820px; width:260px; top:300px; text-align:center; font-size:12px; font-style:italic; line-height:16px; }
+  #crestname { margin-top:3px; font-size:12px; font-style:italic; line-height:14px; white-space:nowrap; overflow:hidden; }
+  #fichas { left:820px; width:260px; top:298px; height:34px; overflow:hidden; text-align:center; font-size:12px; font-style:italic; line-height:1.33; }
+  #progtext { display:block; white-space:nowrap; overflow:hidden; }
   #prog { left:304px; top:276px; width:500px; font-size:14px; }
   #barwrap { margin-top:5px; width:500px; height:10px; box-sizing:border-box; border:1px solid #4a3220; }
   #bar { height:8px; width:0; background-image:repeating-linear-gradient(135deg, #4a3220 0, #4a3220 2px, rgba(74,50,32,0) 2px, rgba(74,50,32,0) 6px); }
-  #exam { margin-top:4px; font-size:13px; font-style:italic; font-weight:bold; display:none; }
+  #exam { white-space:nowrap; overflow:hidden; margin-top:4px; font-size:13px; font-style:italic; font-weight:bold; display:none; }
 
   /* ================================================================ left column below: record and stamps */
   #recordbox { left:56px; top:350px; width:226px; }
   .tot { font-size:14px; margin-bottom:6px; border-bottom:1px dotted rgba(74,50,32,0.6); padding-bottom:2px; }
-  .tot .n { float:right; font-family:"AoT Cinzel", Georgia, serif; font-size:17px; font-weight:700; }
+  .tot .tlab { display:block; white-space:nowrap; overflow:hidden; }
+  .tot .n { float:right; margin-left:8px; font-family:"AoT Cinzel", Georgia, serif; font-size:17px; font-weight:700; }
   .tot .n.red { text-decoration:underline; }
   #fees { margin-top:6px; font-size:13px; font-style:italic; line-height:17px; }
   /* D231: the bonus of the current rank (c_bonus), one line under the fees */
   #bonus { margin-top:4px; font-size:13px; font-style:italic; line-height:17px; display:none; }
+  /* D566: the player's own guild (c_guild*), one line under the bonus; the deadline warning on the same line */
+  #guild { margin-top:4px; font-size:13px; font-style:italic; line-height:17px; display:none; }
+  #guild.warn { color:#8e1e17; }
   #recentbox { left:56px; top:548px; width:226px; }
   #recent { margin-top:8px; }
+  /* Fase 19 etapa M4 (D376): the card's history (c_hist), under the stamps; hidden with no line */
+  #histbox { display:none; margin-top:10px; }
+  #hist { margin-top:4px; }
+  .hline { font-size:12px; font-style:italic; line-height:15px; margin-bottom:3px; word-wrap:break-word; overflow-wrap:break-word; }
   /* c_recent: the last perks taken, drawn as rubber stamps on the card */
   .stamp { display:inline-block; margin:0 8px 8px 0; padding:3px 8px; border:1.5px solid #4a3220; border-radius:0; color:#4a3220; font-family:"AoT Cinzel", Georgia, serif; font-size:12px; line-height:14px; text-align:center; -webkit-transform:rotate(-3deg); transform:rotate(-3deg); }
+  #recent.tight .stamp { font-size:11px; line-height:12px; padding:2px 6px; margin:0 6px 5px 0; }
+  #recent.tighter .stamp { font-size:10px; line-height:11px; padding:1px 5px; margin:0 5px 4px 0; }
+  .stamp { max-width:208px; }
+  #dname, #dstate, .drow, #take, #fees, #bonus, #guild, .stamp { word-wrap:break-word; overflow-wrap:break-word; }
   .stamp.t2 { -webkit-transform:rotate(2deg); transform:rotate(2deg); }
   .stamp.t3 { -webkit-transform:rotate(-1deg); transform:rotate(-1deg); }
   .stamp i { display:block; font-family:Georgia, serif; font-size:10px; letter-spacing:1px; }
@@ -130,7 +153,7 @@
   /* ================================================================ DISCIPLINES: tabs, chart, margin */
   /* D103: the left column gave 28px and the chart gave 80px to the margin, so the perk text runs in long lines */
   #disc { left:318px; top:340px; width:746px; height:390px; box-sizing:border-box; }
-  #dtitle { position:absolute; left:14px; top:8px; }
+  #dtitle { position:absolute; left:14px; top:8px; right:190px; }
   #tabs { position:absolute; left:14px; top:26px; right:108px; height:40px; overflow:hidden; white-space:nowrap; }
   .col { display:inline-block; vertical-align:top; margin-right:16px; padding:2px 0 4px; border:0; border-bottom:2px solid rgba(74,50,32,0); background:transparent; color:rgba(74,50,32,0.72); text-align:left; cursor:pointer; font-family:inherit; }
   .col .tn { display:block; font-family:"AoT Cinzel", Georgia, serif; font-style:normal; font-weight:500; font-size:15px; white-space:nowrap; }
@@ -140,10 +163,10 @@
   .col.on { color:#4a3220; border-bottom-color:#4a3220; }
   .col.on .tn { font-weight:700; }
   #ppbox { position:absolute; right:14px; top:6px; width:90px; text-align:right; }
-  #pplabel { font-size:10px; letter-spacing:2px; line-height:12px; }
+  #pplabel { font-size:10px; letter-spacing:2px; line-height:12px; white-space:pre; overflow:hidden; margin-left:-80px; }
   #pp { font-size:30px; font-weight:700; line-height:1; }
   #chart { position:absolute; left:10px; top:70px; right:10px; bottom:0; overflow:hidden; border:1px solid #4a3220; }
-  #skyhint { position:absolute; left:0; right:330px; bottom:10px; font-size:13px; font-style:italic; text-align:center; pointer-events:none; }
+  #skyhint { position:absolute; left:8px; right:338px; white-space:nowrap; overflow:hidden; bottom:10px; font-size:13px; font-style:italic; text-align:center; pointer-events:none; }
   #plane { position:absolute; left:0; top:0; right:0; bottom:0; -webkit-transition:opacity 0.22s ease-out; transition:opacity 0.22s ease-out; }
   #plane.swap { opacity:0; }
   .edge { position:absolute; height:0; margin-top:-1px; border-top:1.5px dashed rgba(74,50,32,0.32); -webkit-transform-origin:0 50%; transform-origin:0 50%; pointer-events:none; }
@@ -174,7 +197,7 @@
 
   /* the margin inside the box: no button */
   #detail { position:absolute; top:10px; right:10px; bottom:10px; width:316px; box-sizing:border-box; overflow:hidden; padding:4px 4px 4px 14px; border-left:1px solid #4a3220; }
-  #dkick { font-size:10px; letter-spacing:2px; }
+  #dkick { font-size:10px; letter-spacing:2px; white-space:nowrap; overflow:hidden; }
   #dname { font-family:"AoT Cinzel", Georgia, serif; font-style:normal; margin-top:4px; font-size:18px; font-weight:700; line-height:1.15; }
   #dstate { margin-top:3px; font-size:13px; font-style:italic; }
   .ds0, .ds1, .ds2, .ds3, .ds4 { color:#4a3220; } .ds1, .ds3 { font-weight:bold; }
@@ -187,7 +210,7 @@
   #take .why { font-style:italic; }
   /* the answer of the game, as a rubber stamp on the margin; in the flow under the state, so it never covers a line */
   #stamp { margin:8px 0 2px 2px; padding:2px 9px; border:2px solid #4a3220; border-radius:0; color:#4a3220; font-family:"AoT Cinzel", Georgia, serif; font-size:16px; font-weight:700; letter-spacing:2px; -webkit-transform:rotate(-8deg); transform:rotate(-8deg); display:none; }
-  #stamp.show { display:inline-block; }
+  #stamp.show { display:inline-block; max-width:250px; white-space:nowrap; overflow:hidden; vertical-align:top; }
 </style>
 </head>
 <body>
@@ -239,8 +262,8 @@
       <line x1="40" y1="760" x2="1080" y2="760" stroke="#4a3220" stroke-width="0.8"/>
       <path d="M30 28 L35 23 L40 28 L35 33 Z M1080 28 L1085 23 L1090 28 L1085 33 Z M30 752 L35 747 L40 752 L35 757 Z M1080 752 L1085 747 L1090 752 L1085 757 Z" fill="#4a3220"/>
     </svg>
-    <div id="ctitle" class="abs cin">ADVENTURERS OF TAMRIEL</div>
-    <div id="csub" class="abs">Member's card - carry it on contracts and show it to the steward</div>
+    <div id="ctitle" class="abs cin" data-t="card.title"></div>
+    <div id="csub" class="abs" data-t="card.subtitle"></div>
     <div class="rule2" style="left:40px;right:40px;top:96px"></div>
     <div class="hr" style="left:40px;right:40px;top:334px"></div>
     <div class="vr" style="left:300px;top:334px;height:396px"></div>
@@ -255,40 +278,45 @@
       </div>
     </div>
     <div id="fields" class="abs">
-      <div class="field"><span class="flabel cin">NAME</span><span id="name" class="fval">Adventurer</span></div>
-      <div class="field" style="width:150px;display:inline-block;margin-right:20px"><span class="flabel cin">LEVEL</span><span id="level" class="fval">-</span></div><div class="field" style="width:326px;display:inline-block"><span class="flabel cin">MEMBER SINCE</span><span id="joined" class="fval">-</span></div>
-      <div class="field"><span class="flabel cin">STANDING</span><span id="standing" class="fval">-</span></div>
+      <div class="field"><span class="flabel cin" data-t="card.name"></span><span id="name" class="fval"></span></div>
+      <div class="field" style="width:150px;display:inline-block;margin-right:20px"><span class="flabel cin" data-t="card.level"></span><span id="level" class="fval">-</span><span id="lvup" data-t="card.lvup"></span></div><div class="field" style="width:326px;display:inline-block"><span class="flabel cin" data-t="card.since"></span><span id="joined" class="fval">-</span></div>
+      <div class="field"><span class="flabel cin" data-t="card.standing"></span><span id="standing" class="fval">-</span></div>
     </div>
-    <div id="prog" class="abs"><span id="progtext"></span><div id="barwrap"><div id="bar"></div></div><div id="exam">You have the points. The promotion exam is the next step.</div></div>
+    <div id="prog" class="abs"><span id="progtext"></span><div id="barwrap"><div id="bar"></div></div><div id="exam" data-t="card.exam"></div></div>
     <div id="crestbox" class="abs"><img id="crest" alt="" src=""><div id="crestname"></div></div>
     <div id="fichas" class="abs"></div>
 
     <div id="recordbox" class="abs">
-      <div class="h3 cin" style="margin-bottom:8px">CONTRACTS</div>
-      <div class="tot">Completed<span id="done" class="n">0</span></div>
-      <div class="tot">In progress<span id="open" class="n">0</span></div>
-      <div class="tot">Failed<span id="failed" class="n red">0</span></div>
-      <div class="tot">Rank points lost<span id="lost" class="n red">0</span></div>
-      <div id="fees">Fees: -</div>
+      <div class="h3 cin" style="margin-bottom:8px" data-t="card.contracts"></div>
+      <div class="tot"><span id="done" class="n">0</span><span class="tlab" data-t="card.completed"></span></div>
+      <div class="tot"><span id="open" class="n">0</span><span class="tlab" data-t="card.open"></span></div>
+      <div class="tot"><span id="failed" class="n red">0</span><span class="tlab" data-t="card.failed"></span></div>
+      <div class="tot"><span id="lost" class="n red">0</span><span class="tlab" data-t="card.lost"></span></div>
+      <div id="fees"></div>
       <div id="bonus"></div>
+      <div id="guild"></div>
     </div>
     <div id="recentbox" class="abs">
-      <div class="h3 cin">LAST PERKS TAKEN</div>
+      <div class="h3 cin" data-t="card.recent"></div>
       <div id="recent"></div>
+      <div id="histbox">
+        <div class="h3 cin" data-t="card.history"></div>
+        <div id="hist"></div>
+      </div>
     </div>
 
     <div id="disc" class="abs">
-      <div id="dtitle" class="h3 cin">DISCIPLINES</div>
+      <div id="dtitle" class="h3 cin" data-t="card.disciplines"></div>
       <div id="tabs"></div>
-      <div id="ppbox"><div id="pplabel" class="cin">POINTS<br>TO SPEND</div><div id="pp" class="cin">-</div></div>
+      <div id="ppbox"><div id="pplabel" class="cin" data-t="card.points"></div><div id="pp" class="cin">-</div></div>
       <div id="chart">
         <div id="plane"></div>
         <div id="skyhint"></div>
         <div id="detail">
-          <div id="dkick" class="cin">PERK</div>
-          <div id="dname" class="cin">Pick a star</div>
-          <div id="dstate" class="ds0">Each star is a perk.</div>
-          <div id="stamp">TAKEN</div>
+          <div id="dkick" class="cin"></div>
+          <div id="dname" class="cin"></div>
+          <div id="dstate" class="ds0"></div>
+          <div id="stamp" data-t="perk.stamp"></div>
           <div id="ddesc"></div>
           <div id="dreq" class="drow"></div>
           <div id="dopen" class="drow"></div>
@@ -304,17 +332,142 @@
 (function () {
   "use strict";
 
-  var BAND_NAMES = ["low", "medium", "high", "very high", "rank A", "rank S"];
+  // The English of the page: every text it draws, by key. lang/ENGLISH.css holds the same pairs for the translator.
+  var EN = {
+    "card.title": "ADVENTURERS OF TAMRIEL",
+    "card.subtitle": "Member's card - carry it on contracts and show it to the steward",
+    "card.name": "NAME",
+    "card.level": "LEVEL",
+    "card.since": "MEMBER SINCE",
+    "card.lvup": "Level up available",
+    "card.standing": "STANDING",
+    "card.noname": "Adventurer",
+    "card.rank": "Adventurer, rank {rank}",
+    "card.date": "{day} {month}, 4E {year}",
+    "month.1": "Morning Star",
+    "month.2": "Sun's Dawn",
+    "month.3": "First Seed",
+    "month.4": "Rain's Hand",
+    "month.5": "Second Seed",
+    "month.6": "Midyear",
+    "month.7": "Sun's Height",
+    "month.8": "Last Seed",
+    "month.9": "Hearthfire",
+    "month.10": "Frostfall",
+    "month.11": "Sun's Dusk",
+    "month.12": "Evening Star",
+    "hold.whiterun": "Whiterun",
+    "hold.markarth": "The Reach",
+    "hold.windhelm": "Eastmarch",
+    "hold.dawnstar": "The Pale",
+    "hold.riften": "The Rift",
+    "hold.winterhold": "Winterhold",
+    "hold.morthal": "Hjaalmarch",
+    "hold.solitude": "Haafingar",
+    "hold.falkreath": "Falkreath",
+    "card.exam": "You have the points. The promotion exam is the next step.",
+    "card.progress.max": "Highest rank reached. Points this rank: {points}",
+    "card.progress.open": "Points this rank: {points}",
+    "card.progress.step": "Points {points} of {step} toward rank {rank}",
+    "band.0": "low",
+    "band.1": "medium",
+    "band.2": "high",
+    "band.3": "very high",
+    "band.4": "rank A",
+    "band.5": "rank S",
+    "list.comma": ", ",
+    "list.or": " or ",
+    "card.tokens": "Tokens held: {list}",
+    "card.token": "{band} +{points}",
+    "card.contracts": "CONTRACTS",
+    "card.completed": "Completed",
+    "card.open": "In progress",
+    "card.failed": "Failed",
+    "card.lost": "Rank points lost",
+    "card.fees": "Fees paid: {list}",
+    "card.fees.none": "Fees paid: none yet",
+    "card.bonus": "Rank bonus: {list}",
+    "card.bonus.off": "Rank bonus: off",
+    "card.bonus.none": "Rank bonus: none",
+    "card.guild": "Your guild: {name}, {members} members, place {position}",
+    "card.guild.left": "Your guild: {name}, {members} members - too few: undone in {days} days",
+    "bonus.health": "+{n} health",
+    "bonus.magicka": "+{n} magicka",
+    "bonus.stamina": "+{n} stamina",
+    "bonus.gold": "+{n}% contract gold",
+    "bonus.fee": "-{n}% guild fees",
+    "card.recent": "LAST PERKS TAKEN",
+    "card.recent.none": "The taken stars are filled on the chart.",
+    "card.history": "HISTORY",
+    "card.history.line": "{date}: {text}",
+    "card.disciplines": "DISCIPLINES",
+    "card.points": "POINTS\nTO SPEND",
+    "skill.onehanded": "One Handed",
+    "skill.twohanded": "Two Handed",
+    "skill.marksman": "Marksman",
+    "skill.block": "Block",
+    "skill.smithing": "Smithing",
+    "skill.heavyarmor": "Heavy Armor",
+    "skill.lightarmor": "Light Armor",
+    "skill.pickpocket": "Pickpocket",
+    "skill.lockpicking": "Lockpicking",
+    "skill.sneak": "Sneak",
+    "skill.alchemy": "Alchemy",
+    "skill.speechcraft": "Speechcraft",
+    "skill.alteration": "Alteration",
+    "skill.conjuration": "Conjuration",
+    "skill.destruction": "Destruction",
+    "skill.illusion": "Illusion",
+    "skill.restoration": "Restoration",
+    "skill.enchanting": "Enchanting",
+    "tab.skill": "skill {n}",
+    "tab.skill.take": "skill {n} - {take}",
+    "tab.take": "{n} to take",
+    "tab.reading": "reading",
+    "chart.reading": "Reading the tree...",
+    "chart.reading.all": "Reading the perk trees...",
+    "chart.none": "No perk tree is loaded.",
+    "chart.lodestone": "Perk trees need Lodestone 1.6.0 or newer.",
+    "chart.hint.take": "The red rings can be taken now. Pick a star.",
+    "chart.hint": "Pick a star to read the perk.",
+    "perk.kicker": "PERK",
+    "perk.kicker.skill": "{skill} - SKILL {n}",
+    "perk.pick": "Pick a star",
+    "perk.pick.hint": "Each star is a perk. Pick one to read what it needs and what it costs.",
+    "perk.unnamed": "(unnamed perk)",
+    "perk.state.0": "not yet open to you",
+    "perk.state.1": "can be taken now",
+    "perk.state.2": "taken",
+    "perk.state.3": "taken - the next rank can be taken",
+    "perk.state.4": "taken - more ranks, not yet",
+    "perk.stamp": "TAKEN",
+    "perk.needs": "NEEDS",
+    "perk.needs.none": "nothing - the first star.",
+    "perk.needs.taken": "{perk} (taken)",
+    "perk.needs.open": "{perk} (not taken)",
+    "perk.opens": "OPENS",
+    "perk.opens.none": "nothing after it.",
+    "perk.cost": "COST",
+    "perk.cost.none": "nothing left to take.",
+    "perk.cost.one": "1 point (you have {n})",
+    "take.wait": "Taking it...",
+    "take.refused": "The game refused: nothing changed.",
+    "take.again": "Click the star again to take it - 1 point.",
+    "take.again.rank": "Click the star again to take the next rank - 1 point.",
+    "take.rank": "Another rank can be taken: click the star to pick it, then once more.",
+    "take.all": "Every rank is taken.",
+    "take.nopoint": "No perk point to spend. A new level brings one.",
+    "take.skill": "The game says not yet - usually the skill level is too low.",
+    "take.parent": "Take a perk it needs first."
+  };
+
+  var BANDS = 6;
   var LETTERS = "FEDCBAS";
-  var MONTHS = ["Morning Star", "Sun's Dawn", "First Seed", "Rain's Hand", "Second Seed", "Midyear",
-                "Sun's Height", "Last Seed", "Hearthfire", "Frostfall", "Sun's Dusk", "Evening Star"];
   var MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-  var STATE_WORD = ["not yet open to you", "can be taken now", "taken", "taken - the next rank can be taken", "taken - more ranks, not yet"];
-  // The hold names the table of halls writes (c_hold) -> the crest file and the hold the card names (D113)
+  // The hold names the table of halls writes (c_hold) -> the crest file; the hold the card names is hold.<name> (D113)
   var CRESTS = {
-    "Whiterun": ["Whiterun", "Whiterun"], "Markarth": ["The-Reach", "The Reach"], "Windhelm": ["Eastmarch", "Eastmarch"],
-    "Dawnstar": ["The-Pale", "The Pale"], "Riften": ["The-Rift", "The Rift"], "Winterhold": ["Winterhold", "Winterhold"],
-    "Morthal": ["Hjaalmarch", "Hjaalmarch"], "Solitude": ["Haafingar", "Haafingar"], "Falkreath": ["Falkreath", "Falkreath"]
+    "Whiterun": "Whiterun", "Markarth": "The-Reach", "Windhelm": "Eastmarch", "Dawnstar": "The-Pale", "Riften": "The-Rift",
+    "Winterhold": "Winterhold", "Morthal": "Hjaalmarch", "Solitude": "Haafingar", "Falkreath": "Falkreath"
   };
   var crestShown = "none";
   var ARM_MS = 450;    // the second click counts only this long after the first: a double click never takes
@@ -364,13 +517,191 @@
   }
   function clear(e) { while (e.firstChild) { e.removeChild(e.firstChild); } }
   function el(tag, cls) { var e = document.createElement(tag); if (cls) { e.className = cls; } return e; }
-  function skillTitle(skill) { return String(skill).replace(/([a-z])([A-Z])/g, "$1 $2"); }
+  // the game's string pool may change the case of an enum: the key is in lower case
+  function skillTitle(skill) {
+    var k = "skill." + String(skill).toLowerCase();
+    return has(k) ? tx(k) : String(skill).replace(/([a-z])([A-Z])/g, "$1 $2");
+  }
   function now() { return new Date().getTime(); }
   function dateText(day) {
     var idx = 228 + day, year = 201 + Math.floor(idx / 365), doy = idx % 365, m = 0;
     while (m < 11 && doy >= MONTH_DAYS[m]) { doy -= MONTH_DAYS[m]; m += 1; }
-    return (doy + 1) + " " + MONTHS[m] + ", 4E " + year;
+    return tx("card.date", { day: doy + 1, month: tx("month." + (m + 1)), year: year });
   }
+  // ------------------------------------------------------------------- language (D610 to D612)
+  // EN above is the page's own English and the fallback of every key. Another language is lang/<CODE>.css beside the
+  // page (UTF-8): one CSS custom property per key, named "--" and the key with "-" for ".", holding one quoted text
+  // (D630); the code comes in the payload (c_lang). The file is data and never runs as script: CSS that does not parse
+  // loses that declaration and the engine reads on, so no translation file can raise a script error (a lang/<CODE>.js
+  // with a syntax error took the game down on Magelight UI, f20-e2). A file that is absent, gives no key, or takes
+  // longer than LANG_MS leaves English; a key that is absent, empty, not one quoted text, or whose {markers} are not
+  // those of EN is English, key by key. The payloads that come while the file loads wait for it, in order.
+  var LANG_MS = 1500;
+  var D = {}, langCode = "", langState = "none", langBusy = false, langCount = "", waiting = [], langLink = null;
+  function marks(text) { var m = String(text).match(/\{[a-z]+\}/g); return m === null ? "" : m.sort().join(""); }
+  function has(key) { return EN.hasOwnProperty(key); }
+  function raw(key) { return D.hasOwnProperty(key) ? D[key] : (has(key) ? EN[key] : ""); }
+  function tx(key, args) {
+    return raw(key).replace(/\{([a-z]+)\}/g, function (m, k) { return args && args.hasOwnProperty(k) ? String(args[k]) : m; });
+  }
+  function applyStatic() {
+    var list = document.querySelectorAll("[data-t]");
+    for (var i = 0; i < list.length; i++) { list[i].textContent = raw(list[i].getAttribute("data-t")); }
+  }
+  // a code point as a string, ES5 (no String.fromCodePoint)
+  function fromCode(n) {
+    if (n < 0x10000) { return String.fromCharCode(n); }
+    n -= 0x10000;
+    return String.fromCharCode(0xD800 + (n >> 10), 0xDC00 + (n & 0x3FF));
+  }
+  // the text of one CSS string as the engine gives the property back; "" for none, null for anything that is not one
+  // quoted text (a declaration that swallowed the next one, a bare word)
+  function cssText(value) {
+    var v = String(value).replace(/^\s+|\s+$/g, ""), m;
+    if (v === "") { return ""; }
+    m = /^"((?:[^"\\\n]|\\[\s\S])*)"$/.exec(v) || /^'((?:[^'\\\n]|\\[\s\S])*)'$/.exec(v);
+    if (m === null) { return null; }
+    return m[1].replace(/\\([0-9a-fA-F]{1,6})[ \t\n]?|\\\n|\\([\s\S])/g, function (all, hex, ch) {
+      if (hex) {
+        var n = parseInt(hex, 16);
+        return n > 0 && n <= 0x10FFFF && (n < 0xD800 || n > 0xDFFF) ? fromCode(n) : "\uFFFD";
+      }
+      return ch === undefined ? "" : ch;
+    });
+  }
+  function takeStrings() {
+    var cs = window.getComputedStyle(document.documentElement), ok = 0, bad = 0, missing = 0, k, v;
+    D = {};
+    for (k in EN) {
+      if (!has(k)) { continue; }
+      v = cssText(cs.getPropertyValue("--" + k.replace(/\./g, "-")));
+      if (v === "") { missing += 1; continue; }
+      if (v === null || marks(v) !== marks(EN[k])) { bad += 1; continue; }
+      D[k] = v; ok += 1;
+    }
+    langCount = "|keys=" + ok + "|missing=" + missing + "|bad=" + bad;
+    return ok;
+  }
+  function dropLink() {
+    if (langLink !== null && langLink.parentNode) { langLink.parentNode.removeChild(langLink); }
+    langLink = null;
+  }
+  function logLang() { send("AoTCardLog", "lang|" + (langCode === "" ? "EN" : langCode) + "|" + langState + langCount); }
+  function setLang(value, then) {
+    var code = String(value).toUpperCase(), over = false;
+    if (!/^[A-Z][A-Z0-9_\-]{0,31}$/.test(code)) { code = ""; }
+    if (code === langCode) { then(); return; }
+    langCode = code; langCount = ""; D = {};
+    dropLink();
+    if (code === "") { langState = "none"; applyStatic(); then(); return; }
+    langState = "loading"; langBusy = true;
+    function end(state) {
+      if (langCode !== code) { return; }
+      langState = state; applyStatic();
+      if (over) { redraw(); logLang(); return; }   // the file came after the wait
+      over = true; langBusy = false;
+      then();
+      while (!langBusy && waiting.length) { waiting.shift()(); }
+    }
+    var l = document.createElement("link");
+    l.rel = "stylesheet";
+    l.onload = function () {
+      if (langLink !== l) { return; }
+      try { end(takeStrings() > 0 ? "ok" : "broken"); } catch (err) { D = {}; end("broken"); }
+    };
+    l.onerror = function () { if (langLink === l) { end("absent"); } };
+    l.href = "lang/" + code + ".css";
+    langLink = l;
+    document.getElementsByTagName("head")[0].appendChild(l);
+    window.setTimeout(function () { if (!over) { end("timeout"); } }, LANG_MS);
+  }
+  // ------------------------------------------------------------------- fitting (D613)
+  // Every label has a box. The text takes its size when it fits; a longer one gets smaller, down to a floor; past the
+  // floor it ends in "..." and the whole text is its title. The log line says what was cut (cut=) and what still runs
+  // out of its box (over=).
+  var fitOver = [], fitCut = [];
+  function fitsIn(e, tall) { return e.scrollWidth <= e.clientWidth + 1 && (!tall || e.scrollHeight <= e.clientHeight + 2); }
+  function nameOf(e) { return e.id || e.getAttribute("data-t") || e.className || e.tagName; }
+  function cutText(e, tall) {
+    var full = e.textContent, lo = 0, hi = full.length, mid;
+    while (lo < hi) {
+      mid = Math.ceil((lo + hi) / 2);
+      e.textContent = full.substring(0, mid).replace(/[ ,.]+$/, "") + "...";
+      if (fitsIn(e, tall)) { lo = mid; } else { hi = mid - 1; }
+    }
+    e.textContent = full.substring(0, lo).replace(/[ ,.]+$/, "") + "...";
+    e.title = full;
+    fitCut.push(nameOf(e));
+  }
+  function fitText(e, max, min, tall) {
+    var size = max;
+    e.title = ""; e.style.fontSize = size + "px";
+    while (size > min && !fitsIn(e, tall)) { size -= 0.5; e.style.fontSize = size + "px"; }
+    if (!fitsIn(e, tall) && e.children.length === 0) { cutText(e, tall); }
+    if (!fitsIn(e, tall)) { fitOver.push(nameOf(e)); }
+  }
+  function fitAll(selector, max, min, tall) {
+    var list = document.querySelectorAll(selector);
+    for (var i = 0; i < list.length; i++) { fitText(list[i], max, min, tall); }
+  }
+  function logFits() { send("AoTCardLog", "text|over=" + fitOver.join(",") + "|cut=" + fitCut.join(",")); }
+
+  // a template into nodes: each {marker} is the node of that name, the rest is text
+  function putNodes(host, key, nodes) {
+    var parts = raw(key).split(/(\{[a-z]+\})/);
+    for (var i = 0; i < parts.length; i++) {
+      var k = /^\{[a-z]+\}$/.test(parts[i]) ? parts[i].substring(1, parts[i].length - 1) : "";
+      if (k !== "" && nodes.hasOwnProperty(k)) { host.appendChild(nodes[k]); }
+      else if (parts[i] !== "") { host.appendChild(document.createTextNode(parts[i])); }
+    }
+  }
+  function redraw() { applyStatic(); drawAll(); logFits(); }
+  function drawAll() { fitOver = []; fitCut = []; applyStatic(); drawHeader(); drawTrees(); fitLabels(); }
+  function fitLabels() {
+    fitAll("#ctitle", 24, 14); fitAll("#csub", 13, 10); fitAll(".flabel", 11, 8); fitAll("#joined, #standing", 20, 12);
+    fitAll("#progtext", 14, 10); fitAll("#exam", 13, 9); fitAll("#crestname", 12, 9); fitTokens();
+    fitAll(".h3", 13, 9); fitAll(".tlab", 14, 10); fitAll("#pplabel", 10, 6.5);
+    fitColumn();
+  }
+  // the tokens are nodes: past the floor the last ones give place to "..." (hidden, so the log still reads them)
+  function fitTokens() {
+    var h = byId("fichas"), n = h.getElementsByClassName("ficha"), i = n.length - 1, size = 12;
+    h.title = ""; h.style.fontSize = "12px";
+    while (size > 8.5 && !fitsIn(h, true)) { size -= 0.5; h.style.fontSize = size + "px"; }
+    while (i > 0 && !fitsIn(h, true)) {
+      if (h.title === "") { h.title = h.textContent; fitCut.push("fichas"); }
+      n[i].style.display = "none";
+      if (n[i].nextSibling) { n[i].nextSibling.nodeValue = ""; }
+      n[i].previousSibling.nodeValue = "...";
+      i -= 1;
+    }
+    if (!fitsIn(h, true)) { fitOver.push("fichas"); }
+  }
+  // the left column, from 350 to 742: the fees and the bonus get smaller first, then the stamps
+  function fitColumn() {
+    var rb = byId("recordbox"), rc = byId("recentbox"), cut = false, sizes = [13, 12, 11, 10, 9.5], i;
+    for (i = 0; i < sizes.length; i++) {
+      byId("fees").style.fontSize = sizes[i] + "px"; byId("fees").style.lineHeight = (sizes[i] + 4) + "px";
+      byId("bonus").style.fontSize = sizes[i] + "px"; byId("bonus").style.lineHeight = (sizes[i] + 4) + "px";
+      byId("guild").style.fontSize = sizes[i] + "px"; byId("guild").style.lineHeight = (sizes[i] + 4) + "px";
+      byId("recent").className = i < 2 ? "" : (i < 4 ? "tight" : "tighter");
+      // D231: the record box grew by the bonus line; the box of the last perks starts below it, never above 548
+      rc.style.top = Math.max(i < 2 ? 548 : 500, rb.offsetTop + rb.offsetHeight + (i < 2 ? 14 : 8)) + "px";
+      if (rc.offsetTop + rc.offsetHeight <= 742) { return; }
+    }
+    // past the floor the oldest stamps leave; the chart still shows every taken star
+    while (rc.offsetTop + rc.offsetHeight > 742 && byId("recent").lastChild) {
+      if (!cut) { cut = true; fitCut.push("recentbox"); }
+      byId("recent").removeChild(byId("recent").lastChild);
+    }
+    // D376: then the oldest lines of history, the newest stays (the save keeps them all)
+    while (rc.offsetTop + rc.offsetHeight > 742 && byId("hist").childNodes.length > 1) {
+      if (fitCut.indexOf("history") < 0) { fitCut.push("history"); }
+      byId("hist").removeChild(byId("hist").lastChild);
+    }
+    if (rc.offsetTop + rc.offsetHeight > 742) { fitOver.push("recentbox"); }
+  }
+
   // D154: the four screen corners of the 3D card held in first person (top-left, top-right, bottom-right,
   // bottom-left), in pixels of a 1920 x 1080 screen, only the fallback when c_quad did not come. D192: the mean of the
   // two openings measured in the game at 2560 x 1440 with the first person field of view at 80 (boot 20261124-093453,
@@ -586,25 +917,26 @@
   function drawFichas() {
     var host = byId("fichas");
     clear(host);
-    var raw = S["c_ficha"] === undefined ? "" : String(S["c_ficha"]);
-    if (raw === "") { return; }
-    var items = raw.split(","), out = [];
+    var given = S["c_ficha"] === undefined ? "" : String(S["c_ficha"]);
+    if (given === "") { return; }
+    var items = given.split(","), out = [], list = el("span", "");
     for (var i = 0; i < items.length; i++) {
       var kv = items[i].split(":"), band = parseInt(kv[0], 10);
-      if (isNaN(band) || band < 0 || band >= BAND_NAMES.length) { continue; }
-      var chip = el("span", "ficha");
-      chip.textContent = BAND_NAMES[band] + " +" + (kv[1] === undefined ? "?" : kv[1]);
-      if (out.length) { host.appendChild(document.createTextNode(", ")); }
-      host.appendChild(chip); out.push(chip);
+      if (isNaN(band) || band < 0 || band >= BANDS) { continue; }
+      var chip = el("span", "ficha"), pts = kv[1] === undefined ? "?" : kv[1];
+      chip.textContent = tx("card.token", { band: tx("band." + band), points: pts });
+      chip.setAttribute("data-log", EN["band." + band] + " +" + pts);   // the log line stays the same in every language
+      if (out.length) { list.appendChild(document.createTextNode(tx("list.comma"))); }
+      list.appendChild(chip); out.push(chip);
     }
-    if (out.length) { host.insertBefore(document.createTextNode("Tokens held: "), host.firstChild); }
+    if (out.length) { putNodes(host, "card.tokens", { list: list }); }
   }
   function fichasText() {
     var chips = byId("fichas").getElementsByClassName("ficha"), out = [];
-    for (var i = 0; i < chips.length; i++) { out.push(chips[i].textContent.replace(/\s+/g, " ")); }
+    for (var i = 0; i < chips.length; i++) { out.push(chips[i].getAttribute("data-log")); }
     return out.join(";");
   }
-  var NAME_MAX = 28, NAME_FLOOR = 16, lastName = "Adventurer";
+  var NAME_MAX = 28, NAME_FLOOR = 16, lastName = "";
   function fitName(text) {
     lastName = text;
     var e = byId("name");
@@ -613,18 +945,18 @@
     while (size > NAME_FLOOR && e.scrollWidth > e.clientWidth) { size -= 1; e.style.fontSize = size + "px"; }
     if (e.scrollWidth > e.clientWidth) { e.style.textOverflow = "ellipsis"; e.title = text; }
   }
-  if (document.fonts && document.fonts.ready) { document.fonts.ready.then(function () { fitName(lastName); }); }
+  if (document.fonts && document.fonts.ready) { document.fonts.ready.then(function () { fitName(lastName); if (S["c_name"] !== undefined) { drawAll(); } }); }
 
   // ------------------------------------------------------------------- identity
   function drawCrest() {
     var img = byId("crest"), hold = S["c_hold"] === undefined ? "" : String(S["c_hold"]);
     var c = CRESTS.hasOwnProperty(hold) ? CRESTS[hold] : null;
     if (c === null) { img.style.display = "none"; img.removeAttribute("src"); setText("crestname", ""); crestShown = "none"; return; }
-    img.onerror = function () { img.style.display = "none"; crestShown = "missing"; send("AoTCardLog", "crest|missing|" + c[0]); };
-    img.onload = function () { img.style.display = "block"; crestShown = c[0]; send("AoTCardLog", "crest|ok|" + c[0] + "|" + img.naturalWidth); };
-    img.src = "crest/" + c[0] + ".png";
-    setText("crestname", c[1]);
-    crestShown = "loading:" + c[0];
+    img.onerror = function () { img.style.display = "none"; crestShown = "missing"; send("AoTCardLog", "crest|missing|" + c); };
+    img.onload = function () { img.style.display = "block"; crestShown = c; send("AoTCardLog", "crest|ok|" + c + "|" + img.naturalWidth); };
+    img.src = "crest/" + c + ".png";
+    setText("crestname", tx("hold." + hold.toLowerCase()));
+    crestShown = "loading:" + c;
   }
   // D116: the player's portrait, a PNG the Lodestone native wrote next to this page; c_portrait is its name, or empty
   // (the silhouette stays). Only a plain file name is accepted, and the same name is not loaded twice.
@@ -646,43 +978,69 @@
     img.onload = function () { img.style.display = "block"; sil.style.display = "none"; box.className = bgClass(); portraitBg = box.className; send("AoTCardLog", "portrait|ok|" + f + "|" + img.naturalWidth + "|" + portraitBg); };
     img.src = f;
   }
-  var drawnLetter = "?";
+  var drawnLetter = "?", drawnPoints = "?";
   function drawHeader() {
     var rank = num(S, "c_rank"), maxRank = num(S, "c_maxrank"), points = num(S, "c_points");
     var step = parseInt(S["c_step"], 10); if (isNaN(step)) { step = -1; }
     var letter = LETTERS.charAt(rank) || "?";
-    fitName(S["c_name"] ? String(S["c_name"]) : "Adventurer");
+    fitName(S["c_name"] ? String(S["c_name"]) : tx("card.noname"));
     setText("level", S["c_level"] === undefined ? "-" : num(S, "c_level"));
+    byId("lvup").style.display = S["c_lvup"] === "1" ? "block" : "none";
     setText("joined", S["c_joined"] === undefined ? "-" : dateText(num(S, "c_joined")));
     drawnLetter = letter;
-    setText("standing", "Adventurer, rank " + letter);
+    setText("standing", tx("card.rank", { rank: letter }));
     drawFichas();
     drawCrest();
     drawPortrait();
     setText("pp", S["c_perkok"] === "0" || S["c_pp"] === undefined ? "-" : num(S, "c_pp"));
     if (rank >= maxRank) {
-      byId("bar").style.width = "100%"; setText("progtext", "Highest rank reached. Points this rank: " + points);
+      byId("bar").style.width = "100%"; setText("progtext", tx("card.progress.max", { points: points }));
     } else if (step < 0) {
-      byId("bar").style.width = "0"; setText("progtext", "Points this rank: " + points);
+      byId("bar").style.width = "0"; setText("progtext", tx("card.progress.open", { points: points }));
     } else {
       byId("bar").style.width = (step > 0 ? Math.min(100, Math.floor(points * 100 / step)) : 0) + "%";
-      setText("progtext", "Points " + points + " of " + step + " toward rank " + (LETTERS.charAt(rank + 1) || "?"));
+      setText("progtext", tx("card.progress.step", { points: points, step: step, rank: LETTERS.charAt(rank + 1) || "?" }));
     }
+    drawnPoints = points;
     byId("exam").style.display = (num(S, "c_exam") === 1 && rank < maxRank) ? "block" : "none";
     setText("done", num(S, "c_done")); setText("open", num(S, "c_open"));
     setText("failed", num(S, "c_failed")); setText("lost", num(S, "c_lost"));
     var paid = [];
-    for (var b = 0; b < BAND_NAMES.length; b++) {
-      if (String(S["c_band" + b] === undefined ? "0,0" : S["c_band" + b]).split(",")[0] === "1") { paid.push(BAND_NAMES[b]); }
+    for (var b = 0; b < BANDS; b++) {
+      if (String(S["c_band" + b] === undefined ? "0,0" : S["c_band" + b]).split(",")[0] === "1") { paid.push(tx("band." + b)); }
     }
-    setText("fees", "Fees paid: " + (paid.length ? paid.join(", ") : "none yet"));
-    var bonus = S["c_bonus"] === undefined ? "" : String(S["c_bonus"]);
+    setText("fees", paid.length ? tx("card.fees", { list: paid.join(tx("list.comma")) }) : tx("card.fees.none"));
+    var bonus = bonusText(S["c_bonus"] === undefined ? "" : String(S["c_bonus"]));
     byId("bonus").style.display = bonus === "" ? "none" : "block";
-    setText("bonus", "Rank bonus: " + bonus);
-    // D231: the record box grew by the bonus line; the box of the last perks starts below it, never above 548
-    var rb = byId("recordbox");
-    byId("recentbox").style.top = Math.max(548, rb.offsetTop + rb.offsetHeight + 14) + "px";
+    setText("bonus", bonus);
+    drawGuild();
     drawRecent();
+    drawHistory();
+  }
+
+  // D566: c_guild (name, empty = no guild), c_guild_n ("members/cap"), c_guild_pos (place on the board), c_guild_left
+  // (whole days before it is undone, empty when it has enough members)
+  function drawGuild() {
+    var name = S["c_guild"] === undefined ? "" : String(S["c_guild"]), el = byId("guild");
+    if (name === "") { el.style.display = "none"; setText("guild", ""); return; }
+    var n = String(S["c_guild_n"] === undefined ? "" : S["c_guild_n"]).split("/")[0];
+    var left = S["c_guild_left"] === undefined ? "" : String(S["c_guild_left"]);
+    el.className = left === "" ? "" : "warn";
+    el.style.display = "block";
+    setText("guild", left === "" ? tx("card.guild", { name: name, members: n, position: String(S["c_guild_pos"] || "") })
+      : tx("card.guild.left", { name: name, members: n, days: left }));
+  }
+  // D231, D611: c_bonus is "" (not a member), "off", "none", or "health=50;magicka=50;stamina=50;gold=5;fee=15"
+  function bonusText(given) {
+    var code = given.toLowerCase(), items, out = [], i, kv;
+    if (code === "") { return ""; }
+    if (code === "off") { return tx("card.bonus.off"); }
+    items = code.split(";");
+    for (i = 0; i < items.length; i++) {
+      kv = items[i].split("=");
+      if (kv.length === 2 && has("bonus." + kv[0])) { out.push(tx("bonus." + kv[0], { n: kv[1] })); }
+    }
+    return out.length ? tx("card.bonus", { list: out.join(tx("list.comma")) }) : tx("card.bonus.none");
   }
 
   // c_recent ("Skill:Perk^Skill:Perk", newest first, at most 4: D093). Without it, one quiet line.
@@ -690,7 +1048,7 @@
     var host = byId("recent");
     clear(host);
     if (S["c_recent"] === undefined || S["c_recent"] === "") {
-      var m = el("div", "muted"); m.textContent = "The taken stars are filled on the chart."; host.appendChild(m); return;
+      var m = el("div", "muted"); m.textContent = tx("card.recent.none"); host.appendChild(m); return;
     }
     var items = String(S["c_recent"]).split("^");
     for (var i = 0; i < items.length && i < 4; i++) {
@@ -701,6 +1059,23 @@
       st.appendChild(document.createTextNode(cut > 0 ? items[i].substring(cut + 1) : items[i]));
       host.appendChild(st);
     }
+  }
+
+  // Fase 19 etapa M4 (D376): c_hist ("day:text^day:text", oldest first; the text comes translated). Newest on top; no
+  // line, no section.
+  function drawHistory() {
+    var host = byId("hist"), box = byId("histbox"), given = S["c_hist"] === undefined ? "" : String(S["c_hist"]);
+    clear(host);
+    if (given === "") { box.style.display = "none"; return; }
+    var items = given.split("^");
+    for (var i = items.length - 1; i >= 0; i--) {
+      var cut = items[i].indexOf(":");
+      if (cut <= 0) { continue; }
+      var ln = el("div", "hline");
+      ln.textContent = tx("card.history.line", { date: dateText(parseInt(items[i].substring(0, cut), 10) || 0), text: items[i].substring(cut + 1) });
+      host.appendChild(ln);
+    }
+    box.style.display = host.firstChild ? "block" : "none";
   }
 
   // ------------------------------------------------------------------- one tree, read from S
@@ -727,7 +1102,7 @@
     for (var i = 0; i < t.n; i++) { if (t.desc[i]) { c += 1; } }
     return c;
   }
-  function perkName(t, i) { return t.names[i] ? t.names[i] : "(unnamed perk)"; }
+  function perkName(t, i) { return t.names[i] ? t.names[i] : tx("perk.unnamed"); }
   function buyable(st) { return (st === 1 || st === 3) && num(S, "c_pp") > 0; }
   function countBuyable(t) { var c = 0; for (var i = 0; i < t.n; i++) { if (buyable(t.s[i])) { c += 1; } } return c; }
 
@@ -772,19 +1147,41 @@
         b.id = "tab" + col;
         var tn = el("span", "tn cin"); tn.textContent = t ? skillTitle(t.skill) : "...";
         var tl = el("span", "tl");
-        tl.appendChild(document.createTextNode(t ? "skill " + t.lvl : "reading"));
-        if (t && countBuyable(t) > 0) { tl.appendChild(document.createTextNode(" - ")); var badge = el("b", ""); badge.textContent = countBuyable(t) + " to take"; tl.appendChild(badge); }
+        if (t === null) { tl.textContent = tx("tab.reading"); }
+        else if (countBuyable(t) < 1) { tl.textContent = tx("tab.skill", { n: t.lvl }); }
+        else {
+          var badge = el("b", ""); badge.textContent = tx("tab.take", { n: countBuyable(t) });
+          putNodes(tl, "tab.skill.take", { n: document.createTextNode(String(t.lvl)), take: badge });
+        }
         b.appendChild(tn); b.appendChild(tl);
         b.onclick = function () { if (col !== tab) { switchTo(col); } };
         host.appendChild(b);
       }(c));
     }
     // up to five skills (D016); a long name or a sixth tab shrinks the row instead of hiding a tab
-    var size = 15, gap = 16, tabsEls = host.getElementsByClassName("col"), j;
-    while (host.scrollWidth > host.clientWidth && size > 11) {
+    var size = 15, gap = 16, tabsEls = host.getElementsByClassName("col"), j, share;
+    while (host.scrollWidth > host.clientWidth && size > 10) {
       size -= 1; gap = Math.max(8, gap - 2);
-      for (j = 0; j < tabsEls.length; j++) { tabsEls[j].style.marginRight = gap + "px"; tabsEls[j].firstChild.style.fontSize = size + "px"; }
+      for (j = 0; j < tabsEls.length; j++) {
+        tabsEls[j].style.marginRight = gap + "px"; tabsEls[j].firstChild.style.fontSize = size + "px";
+        tabsEls[j].lastChild.style.fontSize = Math.min(11, size - 1) + "px";
+      }
     }
+    // past the floor every tab takes its share and a name ends in "..."
+    if (host.scrollWidth > host.clientWidth && tabsEls.length) {
+      share = Math.floor(host.clientWidth / tabsEls.length) - gap - 5;
+      for (j = 0; j < tabsEls.length; j++) {
+        if (tabsEls[j].offsetWidth <= share) { continue; }
+        tabsEls[j].style.width = share + "px";
+        cutBox(tabsEls[j].firstChild); cutBox(tabsEls[j].lastChild);
+      }
+    }
+    if (host.scrollWidth > host.clientWidth) { fitOver.push("tabs"); }
+  }
+  // one line that ends in "..." by the stylesheet, with the whole text as its title
+  function cutBox(e) {
+    e.style.overflow = "hidden"; e.style.textOverflow = "ellipsis"; e.title = e.textContent;
+    if (e.scrollWidth > e.clientWidth) { fitCut.push(e.className); }
   }
 
   var swapping = false;
@@ -823,7 +1220,9 @@
     }
     selNode = idx; lastResult = "";
     armedAt = buyable(t.s[idx]) ? now() : 0;
+    fitOver = []; fitCut = [];
     drawSky(); drawDetail();
+    logFits();
   }
 
   function drawSky() {
@@ -831,7 +1230,7 @@
     clear(plane);
     placed = null;
     var t = readTree(tab);
-    if (t === null) { var w = el("div", "note"); w.textContent = "Reading the tree..."; plane.appendChild(w); setText("skyhint", ""); return null; }
+    if (t === null) { var w = el("div", "note"); w.textContent = tx("chart.reading"); plane.appendChild(w); setText("skyhint", ""); return null; }
     var chart = byId("chart");
     var L = layout(t, (chart.offsetWidth || 696) - DETAIL_W, chart.offsetHeight || 348);
     placed = L;
@@ -866,7 +1265,8 @@
     }
     var lab = el("div", ""); lab.id = "starname"; plane.appendChild(lab);
     showName(selNode);
-    setText("skyhint", selNode < 0 ? (countBuyable(t) > 0 ? "The red rings can be taken now. Pick a star." : "Pick a star to read the perk.") : "");
+    setText("skyhint", selNode < 0 ? tx(countBuyable(t) > 0 ? "chart.hint.take" : "chart.hint") : "");
+    fitText(byId("skyhint"), 13, 9);
     return t;
   }
 
@@ -874,9 +1274,9 @@
     if (list.length === 0) { return null; }
     var span = el("span", ""), i;
     for (i = 0; i < list.length; i++) {
-      if (i > 0) { span.appendChild(document.createTextNode(mark ? " or " : ", ")); }
+      if (i > 0) { span.appendChild(document.createTextNode(tx(mark ? "list.or" : "list.comma"))); }
       var p = el("span", mark ? (t.s[list[i]] >= 2 ? "ok" : "no") : "");
-      p.textContent = perkName(t, list[i]) + (mark ? (t.s[list[i]] >= 2 ? " (taken)" : " (not taken)") : "");
+      p.textContent = mark ? tx(t.s[list[i]] >= 2 ? "perk.needs.taken" : "perk.needs.open", { perk: perkName(t, list[i]) }) : perkName(t, list[i]);
       span.appendChild(p);
     }
     return span;
@@ -889,54 +1289,82 @@
   function drawDetail() {
     var t = readTree(tab);
     var dreq = byId("dreq"), dopen = byId("dopen"), dcost = byId("dcost"), take = byId("take"), desc = byId("ddesc");
-    clear(dreq); clear(dopen); clear(dcost); clear(take); clear(desc); desc.title = "";
+    clear(dreq); clear(dopen); clear(dcost); clear(take); clear(desc); desc.title = ""; dopen.title = "";
     var inTree = t !== null && selNode >= 0 && selNode < t.n;
     // D113: the stamp is the state of the picked perk (taken), not only the answer to the last click
     byId("stamp").className = (lastResult === "taken" || (inTree && t.s[selNode] >= 2)) ? "show" : "";
     if (!inTree) {
-      setText("dkick", t ? skillTitle(t.skill).toUpperCase() + " - SKILL " + t.lvl : "PERK");
-      setText("dname", "Pick a star");
+      setText("dkick", t ? kicker(t) : tx("perk.kicker"));
+      setText("dname", tx("perk.pick"));
       byId("dstate").className = "ds0";
-      setText("dstate", "Each star is a perk. Pick one to read what it needs and what it costs.");
+      setText("dstate", tx("perk.pick.hint"));
+      fitDetail();
       return;
     }
     var st = t.s[selNode];
-    setText("dkick", skillTitle(t.skill).toUpperCase() + " - SKILL " + t.lvl);
+    setText("dkick", kicker(t));
     setText("dname", perkName(t, selNode));
     byId("dstate").className = "ds" + st;
-    setText("dstate", STATE_WORD[st]);
+    setText("dstate", tx("perk.state." + st));
     if (t.desc !== null && t.desc[selNode]) {
       desc.appendChild(document.createTextNode(t.desc[selNode]));
       desc.title = t.desc[selNode];
     }
     var req = nameList(t, t.parents[selNode], true);
-    row(dreq, "NEEDS", req === null ? document.createTextNode("nothing - the first star.") : req);
+    row(dreq, tx("perk.needs"), req === null ? document.createTextNode(tx("perk.needs.none")) : req);
     var opn = nameList(t, t.children[selNode], false);
-    row(dopen, "OPENS", opn === null ? document.createTextNode("nothing after it.") : opn);
-    row(dcost, "COST", document.createTextNode(st === 2 ? "nothing left to take." : "1 point (you have " + num(S, "c_pp") + ")"));
+    row(dopen, tx("perk.opens"), opn === null ? document.createTextNode(tx("perk.opens.none")) : opn);
+    row(dcost, tx("perk.cost"), document.createTextNode(st === 2 ? tx("perk.cost.none") : tx("perk.cost.one", { n: num(S, "c_pp") })));
 
     var line = null;
     if (pendingBuy !== null) {
-      line = el("div", "why"); line.textContent = "Taking it...";
+      line = el("div", "why"); line.textContent = tx("take.wait");
     } else if (lastResult === "refused") {
-      line = el("div", "no"); line.textContent = "The game refused: nothing changed.";
+      line = el("div", "no"); line.textContent = tx("take.refused");
     } else if (buyable(st) && armedAt > 0) {
       line = el("div", "arm");
-      line.textContent = (st === 3 ? "Click the star again to take the next rank" : "Click the star again to take it") + " - 1 point.";
+      line.textContent = tx(st === 3 ? "take.again.rank" : "take.again");
     } else if (buyable(st)) {
-      line = el("div", "why"); line.textContent = "Another rank can be taken: click the star to pick it, then once more.";
+      line = el("div", "why"); line.textContent = tx("take.rank");
     } else {
       var why = "";
-      if (st === 2) { why = "Every rank is taken."; }
-      else if (num(S, "c_pp") <= 0) { why = "No perk point to spend. A new level brings one."; }
+      if (st === 2) { why = tx("take.all"); }
+      else if (num(S, "c_pp") <= 0) { why = tx("take.nopoint"); }
       else {
         var anyOwned = t.parents[selNode].length === 0;
         for (var i = 0; i < t.parents[selNode].length; i++) { if (t.s[t.parents[selNode][i]] >= 2) { anyOwned = true; } }
-        why = anyOwned ? "The game says not yet - usually the skill level is too low." : "Take a perk it needs first.";
+        why = tx(anyOwned ? "take.skill" : "take.parent");
       }
       line = el("div", "why"); line.textContent = why;
     }
     take.appendChild(line);
+    fitDetail();
+  }
+  function kicker(t) { return tx("perk.kicker.skill", { skill: skillTitle(t.skill).toUpperCase(), n: t.lvl }); }
+  // the margin: the description gives lines first, then the text gets smaller, then the list of what it opens is cut
+  var DETAIL_STEPS = [[68, 13, 18], [51, 13, 18], [34, 13, 17], [34, 12, 16], [30, 11, 15], [28, 10, 13]];
+  function fitDetail() {
+    var box = byId("detail"), desc = byId("ddesc"), full = desc.title, i, j, st, rows, span, dots = false;
+    rows = [byId("dreq"), byId("dopen"), byId("dcost"), byId("take")];
+    fitAll("#dkick", 10, 7); fitAll("#stamp.show", 16, 9);
+    for (i = 0; i < DETAIL_STEPS.length; i++) {
+      st = DETAIL_STEPS[i];
+      desc.textContent = full;
+      desc.style.maxHeight = st[0] + "px"; desc.style.fontSize = st[1] + "px"; desc.style.lineHeight = (st[1] + 4) + "px";
+      byId("dname").style.fontSize = st[2] + "px"; byId("dstate").style.fontSize = st[1] + "px";
+      for (j = 0; j < rows.length; j++) { rows[j].style.fontSize = st[1] + "px"; rows[j].style.lineHeight = (st[1] + 4) + "px"; }
+      if (box.scrollHeight <= box.clientHeight + 1) { break; }
+    }
+    if (full !== "" && desc.scrollHeight > desc.clientHeight + 2) { cutText(desc, true); }
+    span = byId("dopen").lastChild;
+    while (box.scrollHeight > box.clientHeight + 1 && span && span.nodeType === 1 && span.childNodes.length > 1) {
+      if (!dots) {
+        dots = true; byId("dopen").title = span.textContent; fitCut.push("dopen");
+        byId("dopen").appendChild(document.createTextNode("..."));
+      }
+      span.removeChild(span.lastChild);
+    }
+    if (box.scrollHeight > box.clientHeight + 1) { fitOver.push("detail"); }
   }
 
   function skyNote(text) {
@@ -947,24 +1375,39 @@
   }
 
   function drawTrees() {
-    if (S["c_perkok"] === "0") { skyNote("Perk trees need Lodestone 1.6.0 or newer."); return; }
-    if (S["c_trees"] === undefined) { skyNote("Reading the perk trees..."); return; }
-    if (num(S, "c_trees") < 1) { skyNote("No perk tree is loaded."); return; }
+    if (S["c_perkok"] === "0") { skyNote(tx("chart.lodestone")); return; }
+    if (S["c_trees"] === undefined) { skyNote(tx("chart.reading.all")); return; }
+    if (num(S, "c_trees") < 1) { skyNote(tx("chart.none")); return; }
     if (tab >= num(S, "c_trees")) { tab = 0; }
     drawTabs();
     drawSky();
     drawDetail();
   }
 
+  // D631: what Papyrus calls never throws back into the engine (an InteropCall that throws is reported by the backend,
+  // not by window.onerror)
   window.AoTOnCard = function (payload) {
-    // D184: the cursor comes on with the card in the hand; the press that opened the card began before the page had
-    // the keyboard
-    if (String(payload).indexOf("c_cursor|") === 0) { keyArmed = false; send("AoTCardLog", "cursor|" + String(payload).substring(9)); return; }
     try {
-      var d = parse(payload);
+      // D184: the cursor comes on with the card in the hand; the press that opened the card began before the page had
+      // the keyboard
+      if (String(payload).indexOf("c_cursor|") === 0) { keyArmed = false; send("AoTCardLog", "cursor|" + String(payload).substring(9)); return; }
+      if (langBusy) { waiting.push(function () { onPayload(payload); }); return; }
+      onPayload(payload);
+    } catch (err) {
+      later("js-error: " + err.message + " in AoTOnCard");
+    }
+  };
+  function onPayload(payload) {
+    var d = parse(payload);
+    if (d["c_lang"] === undefined) { render(payload, d); return; }
+    setLang(d["c_lang"], function () { render(payload, d); logLang(); });
+  }
+  function render(payload, d) {
+    try {
       if (d["c_name"] !== undefined) {
         for (var k in S) { if (S.hasOwnProperty(k) && k.charAt(0) === "t") { delete S[k]; } }
-        delete S["c_trees"]; delete S["c_hold"]; delete S["c_portrait"]; delete S["c_bg"]; delete S["c_anim"];
+        delete S["c_trees"]; delete S["c_hold"]; delete S["c_portrait"]; delete S["c_bg"]; delete S["c_anim"]; delete S["c_lvup"];
+        delete S["c_guild"]; delete S["c_guild_n"]; delete S["c_guild_pos"]; delete S["c_guild_left"];
         selNode = -1; armedAt = 0; lastResult = "";
       }
       for (var key in d) { if (d.hasOwnProperty(key)) { S[key] = d[key]; } }
@@ -974,13 +1417,12 @@
         pendingBuy = null;
         armedAt = 0;
       }
-      fit(); drawHeader(); drawTrees();
+      fit(); drawAll();
       byId("stagebox").className = stageClass();
       var back = resolve("AoTCardAction");
       if (back !== null) { back.fn("ready-" + back.via); }
-      var drawnPoints = byId("progtext").textContent.match(/[0-9]+/);
       send("AoTCardLog", "ack|" + String(payload).split("\n").length + "|" + String(payload).length +
-        "|rank=" + drawnLetter + "|points=" + (drawnPoints ? drawnPoints[0] : "?") +
+        "|rank=" + drawnLetter + "|points=" + drawnPoints +
         "|level=" + byId("level").textContent + "|pp=" + byId("pp").textContent +
         "|seal=Rank " + drawnLetter + "|crest=" + crestShown + "|portrait=" + (portraitFile === "" ? "none" : portraitFile) + "|bg=" + portraitBg + "|fichas=" + fichasText() +
         "|cols=" + byId("tabs").getElementsByClassName("col").length +
@@ -989,14 +1431,17 @@
           byId("plane").getElementsByClassName("s4").length) + "|stamp=" + (byId("stamp").className === "show" ? 1 : 0) +
         "|tab=" + tab + "|recent=" + byId("recent").getElementsByClassName("stamp").length +
         "|desc=" + descCount() + "|anim=" + (animOn() ? 1 : 0));
-      logFit();
+      logFit(); logFits();
     } catch (err) {
       byId("stagebox").className = "";
       send("AoTCardLog", "render error: " + err.message);
     }
-  };
+  }
 
-  window.onerror = function (message, source, line) { send("AoTCardLog", "js-error: " + message + " at " + line); return false; };
+  // D631: an error the page leaves uncaught stops here. The line to Papyrus leaves after the error is over, never from
+  // inside it, and true marks it handled, so the engine does not report it on (the console of the backend).
+  function later(text) { window.setTimeout(function () { send("AoTCardLog", text); }, 0); }
+  window.onerror = function (message, source, line) { later("js-error: " + message + " at " + line); return true; };
   window.onresize = function () { fit(); logFit(); };
   // D154: the finger follows the click on the star field; capture, so it goes before the star's own click
   if (document.addEventListener) { document.addEventListener("mousedown", onTap, true); }
@@ -1024,6 +1469,7 @@
     tries += 1;
     if (tries < 50) { window.setTimeout(announce, 100); }
   }
+  applyStatic();
   fit();
   announce();
 }());

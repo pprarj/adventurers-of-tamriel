@@ -335,9 +335,11 @@ Event OnKeyDown(Int aiKeyCode)
 		Debug.Trace("[AoT] Card: OnKeyDown ignored, modifier " + AoT_Core.CardModifierName(AoT_Core.CardModifier()) + " not held")
 		Return
 	EndIf
+	; D604: an old main plugin has no reload quest; the card key checks the plugins too
+	AoT_Core.WarnStalePlugin("card key")
 	; D077: the card belongs to the guild's members; the attendant enrols a new character
 	If !AoT_Core.IsMember()
-		Debug.Notification("You are not a member of the Adventurers Guild.")
+		Debug.Notification(AoT_Core.T("$AoT_Msg_NotMember", "You are not a member of the Adventurers Guild."))
 		Return
 	EndIf
 	; D166: the press waits for the away (AnimDone)
@@ -359,7 +361,7 @@ String Function KeyName(Int aiScanCode)
 	ElseIf aiScanCode == 87 || aiScanCode == 88
 		Return "F" + (aiScanCode - 76)
 	EndIf
-	Return "the card key"
+	Return AoT_Core.T("$AoT_Msg_CardKey", "the card key")
 EndFunction
 
 Function MenusOn()
@@ -450,7 +452,10 @@ EndFunction
 Function OpenView()
 	{The panel's part of the opening: the view, then OpenNow. Direct from OpenCard, or after the card reached the hand.}
 	; Truth is the question, not the saved flag: after a load the view is gone.
+	; Fase 19 etapa 22 (D782): a view made before a load of another save is ready, and that save never registered the
+	; page's two channels; they are registered on this path too (the same slot again, as the ranking board does)
 	If Lodestone.WebUIIsViewReady(ViewId)
+		Listen()
 		OpenNow()
 		Return
 	EndIf
@@ -486,15 +491,21 @@ Event OnCardReady(String asEvent, String asViewId, Float afNum, Form akSender)
 		Return
 	EndIf
 	_pending = False
-	RegisterForModEvent(EvtAction, "OnCardAction")
-	RegisterForModEvent(EvtLog, "OnCardLog")
-	Lodestone.WebUIRegisterListener(ViewId, FnAction, EvtAction)
-	Lodestone.WebUIRegisterListener(ViewId, FnLog, EvtLog)
+	Listen()
 	If !_wanted
 		Return
 	EndIf
 	OpenNow()
 EndEvent
+
+Function Listen()
+	{D782: the page's two channels of the card, on both paths of OpenView. Registering the same view and mod event again
+	reuses its slot (Lodestone), so each view holds one slot per channel.}
+	RegisterForModEvent(EvtAction, "OnCardAction")
+	RegisterForModEvent(EvtLog, "OnCardLog")
+	Lodestone.WebUIRegisterListener(ViewId, FnAction, EvtAction)
+	Lodestone.WebUIRegisterListener(ViewId, FnLog, EvtLog)
+EndFunction
 
 Function OpenNow()
 	{SHOW comes first and FOCUS only after the page said "ready": ready from the
@@ -569,7 +580,7 @@ Event OnCardAction(String asEvent, String asAction, Float afNum, Form akSender)
 			; already stands still (Lock, at the key), and a press of the card key or Esc puts the card away
 			If !_hintShown
 				_hintShown = True
-				Debug.Notification("Press " + KeyName(AoT_Core.CardKey()) + " or Esc to put the card away.")
+				Debug.Notification(AoT_Core.T1("$AoT_Msg_CardAway{}", "Press {} or Esc to put the card away.", KeyName(AoT_Core.CardKey())))
 			EndIf
 			; The page first: it reads the card key only after a release (the press that opened the card may still be down)
 			Lodestone.WebUICall(ViewId, FnCard, "c_cursor|1")
@@ -1476,7 +1487,7 @@ Function PortraitKeyDown()
 		Return
 	EndIf
 	If !AoT_Core.IsMember()
-		Debug.Notification("You are not a member of the Adventurers Guild.")
+		Debug.Notification(AoT_Core.T("$AoT_Msg_NotMember", "You are not a member of the Adventurers Guild."))
 		Return
 	EndIf
 	PortraitPressed()
@@ -1489,12 +1500,12 @@ Function PortraitPressed()
 		Return
 	EndIf
 	If !AoT_Portrait.Available()
-		Debug.Notification("The portrait needs Lodestone 1.12.1 or newer.")
+		Debug.Notification(AoT_Core.T("$AoT_Msg_PortraitLodestone", "The portrait needs Lodestone 1.12.1 or newer."))
 		Debug.Trace("[AoT] Portrait: Lodestone " + Lodestone.GetVersion() + " below " + AoT_Portrait.MinVersion() + ", no capture")
 		Return
 	EndIf
 	If !CanUsePanel()
-		Debug.Notification("The portrait page needs Prisma UI or Magelight UI.")
+		Debug.Notification(AoT_Core.T("$AoT_Msg_PortraitPanel", "The portrait page needs Prisma UI or Magelight UI."))
 		Debug.Trace("[AoT] Portrait: panel not available, no capture")
 		Return
 	EndIf
@@ -1534,6 +1545,8 @@ Function OpenPortraitPage()
 	EndIf
 	_pWanted = True
 	If Lodestone.WebUIIsViewReady(PViewId)
+		; D782: the same as the card
+		PortraitListen()
 		PortraitOpenNow()
 		Return
 	EndIf
@@ -1550,7 +1563,7 @@ Function OpenPortraitPage()
 		; D316: the capture before the page may have taken the head slots off
 		AoT_Portrait.HelmetBack("view refused")
 		Debug.Trace("[AoT] Portrait: WebUICreateView refused " + PViewPath)
-		Debug.Notification("The portrait page could not open.")
+		Debug.Notification(AoT_Core.T("$AoT_Msg_PortraitOpen", "The portrait page could not open."))
 		Return
 	EndIf
 	Debug.Trace("[AoT] Portrait: WebUICreateView accepted " + PViewPath)
@@ -1561,14 +1574,19 @@ Function PortraitReady()
 		Return
 	EndIf
 	_pPending = False
-	RegisterForModEvent(EvtPAction, "OnPortraitAction")
-	RegisterForModEvent(EvtPLog, "OnPortraitLog")
-	Lodestone.WebUIRegisterListener(PViewId, FnPAction, EvtPAction)
-	Lodestone.WebUIRegisterListener(PViewId, FnPLog, EvtPLog)
+	PortraitListen()
 	If !_pWanted
 		Return
 	EndIf
 	PortraitOpenNow()
+EndFunction
+
+Function PortraitListen()
+	{D782: the page's two channels of the portrait page, on both paths of OpenPortraitPage.}
+	RegisterForModEvent(EvtPAction, "OnPortraitAction")
+	RegisterForModEvent(EvtPLog, "OnPortraitLog")
+	Lodestone.WebUIRegisterListener(PViewId, FnPAction, EvtPAction)
+	Lodestone.WebUIRegisterListener(PViewId, FnPLog, EvtPLog)
 EndFunction
 
 Function PortraitOpenNow()
@@ -1582,6 +1600,7 @@ Function PortraitOpenNow()
 	String eol = StringUtil.AsChar(10)
 	String text = "p_name|" + Game.GetPlayer().GetDisplayName() + eol
 	text += "hotkey|" + BrowserKeyCode(AoT_Core.PortraitKey()) + eol
+	text += "p_lang|" + PanelLang() + eol
 	text += "p_current|" + AoT_Portrait.ConfirmedFile() + eol
 	text += "p_new|" + _pNew + eol
 	text += "p_bg|" + AoT_Portrait.Background() + eol
@@ -1613,7 +1632,7 @@ Function PortraitAction(String asAction)
 		If !Lodestone.WebUIFocusView(PViewId)
 			Debug.Trace("[AoT] Portrait: WebUIFocusView refused")
 			PortraitClose("focus refused")
-			Debug.Notification("The portrait page could not take the focus.")
+			Debug.Notification(AoT_Core.T("$AoT_Msg_PortraitFocus", "The portrait page could not take the focus."))
 			Return
 		EndIf
 		Debug.Trace("[AoT] Portrait: page said " + asAction + ", focus taken")
@@ -1724,13 +1743,13 @@ Function PortraitUpdate()
 		_pWanted = False
 		AoT_Portrait.HelmetBack("view timeout")
 		Debug.Trace("[AoT] Portrait: view not ready in time")
-		Debug.Notification("The portrait page could not open.")
+		Debug.Notification(AoT_Core.T("$AoT_Msg_PortraitOpen", "The portrait page could not open."))
 		Return
 	EndIf
 	If _pAwaitingHello
 		Debug.Trace("[AoT] Portrait: page did not answer in " + HelloSeconds + " s; focus NOT taken")
 		PortraitClose("hello timeout")
-		Debug.Notification("The portrait page could not open.")
+		Debug.Notification(AoT_Core.T("$AoT_Msg_PortraitOpen", "The portrait page could not open."))
 		Return
 	EndIf
 	If !_pVisible
@@ -1783,7 +1802,15 @@ String Function BuildPayload()
 	String eol = StringUtil.AsChar(10)
 	String text = "c_name|" + Game.GetPlayer().GetDisplayName() + eol
 	text += "hotkey|" + BrowserKeyCode(AoT_Core.CardKey()) + eol
+	text += "c_lang|" + PanelLang() + eol
 	text += "c_level|" + Game.GetPlayer().GetLevel() + eol
+	; Fase 19 etapa 2 (D481): a level is waiting, by the SKSE formula (fXPLevelUpBase + level * fXPLevelUpMult).
+	; A hint only (D213): a mod that changes the threshold on the player makes it wrong. The page shows a line.
+	Int lvup = 0
+	If Game.GetPlayerExperience() >= Game.GetExperienceForLevel(Game.GetPlayer().GetLevel())
+		lvup = 1
+	EndIf
+	text += "c_lvup|" + lvup + eol
 	; D116: always sent, empty when there is no picture: the page goes back to the silhouette
 	text += "c_portrait|" + _portrait + eol
 	; D144: the confirmed background, drawn under the portrait (0 the card's yellow)
@@ -1825,10 +1852,14 @@ String Function BuildPayload()
 	text += "c_failed|" + failed + eol
 	text += "c_open|" + open + eol
 	text += "c_lost|" + lost + eol
-	; D231: the bonus of the current rank, one line (always sent: "off" with the switch off)
+	; D231, D611: the bonus of the current rank, code and number (always sent: "off" with the switch off)
 	text += "c_bonus|" + AoT_Core.RankBonusText() + eol
 	; D093: the last perks taken as the save holds them now; each tree read below may add to it
 	text += "c_recent|" + StorageUtil.GetStringValue(None, RecentKey, "") + eol
+	; Fase 19 etapa 11 (D566): the player's guild, four lines always sent (empty without a guild)
+	text += AoT_PlayerGuild.CardLines()
+	; Fase 19 etapa M4 (D376): the history, always sent (empty without a line, and the page hides the section)
+	text += "c_hist|" + HistoryLine() + eol
 	Int b = 0
 	While b < 6
 		Int paid = 0
@@ -1839,6 +1870,16 @@ String Function BuildPayload()
 		b += 1
 	EndWhile
 	Return text
+EndFunction
+
+String Function PanelLang() Global
+	{D610: the language of the panel, the value of $AoT_PanelLang in the installed translation file. Empty in English; the
+	key itself, when no file has it, is not a language to the page, which then stays in English.}
+	; 1033000 (1.33.0) is where TranslatePlain exists
+	If Lodestone.GetVersion() < 1033000
+		Return ""
+	EndIf
+	Return Lodestone.TranslatePlain("$AoT_PanelLang")
 EndFunction
 
 String Function RankFichas(Int aiRank)
@@ -2152,6 +2193,97 @@ Function AddRecent(String asSkill, String asPerk, Int aiRanks)
 	AoT_Core.Log("[AoT] Card: recent + " + entry)
 EndFunction
 
+; ---------------------------------------------------------------------------
+; Fase 19 etapa M4 (D376): the card's history. One line per key, with the game day it was written; the save keeps the
+; key (StringList aot_hist_key) and the day (IntList aot_hist_day, same index), never the text. The text is read at
+; draw time through AoT_Core.T, with the English of the key in the main quest table as the fallback (D498, D600).
+; ---------------------------------------------------------------------------
+
+String Function HistoryTextPath() Global
+	{JsonUtil path that holds the English of each history key (written by the main quest generator).}
+	Return "../../../Config/AdventurersOfTamriel/mainquest"
+EndFunction
+
+Bool Function AddHistory(String asKey) Global
+	{One line of history by key, dated today. A key already written is not written again (False). Public.}
+	If asKey == ""
+		Return False
+	EndIf
+	; one native call checks and claims: of two callers with the same key only one gets an index
+	Int idx = StorageUtil.StringListAdd(None, "aot_hist_key", asKey, False)
+	If idx < 0
+		Return False
+	EndIf
+	Int day = Utility.GetCurrentGameTime() as Int
+	; another key may be written between the two lists: the day list grows to the index first, then the slot is set
+	While StorageUtil.IntListCount(None, "aot_hist_day") <= idx
+		StorageUtil.IntListAdd(None, "aot_hist_day", 0, True)
+	EndWhile
+	StorageUtil.IntListSet(None, "aot_hist_day", idx, day)
+	AoT_Core.Log("[AoT] Card: history + " + asKey + " day " + day + " at " + idx)
+	Return True
+EndFunction
+
+Bool Function AddHistoryAgain(String asKey) Global
+	{Fase 19 etapa M10 (D951): one more line of history by key, dated today, even when the key is already written (the
+	Keep's "Walked."). The caller holds the pace. Public.}
+	If asKey == ""
+		Return False
+	EndIf
+	Int idx = StorageUtil.StringListAdd(None, "aot_hist_key", asKey, True)
+	If idx < 0
+		Return False
+	EndIf
+	Int day = Utility.GetCurrentGameTime() as Int
+	While StorageUtil.IntListCount(None, "aot_hist_day") <= idx
+		StorageUtil.IntListAdd(None, "aot_hist_day", 0, True)
+	EndWhile
+	StorageUtil.IntListSet(None, "aot_hist_day", idx, day)
+	AoT_Core.Log("[AoT] Card: history + " + asKey + " day " + day + " at " + idx + " (again)")
+	Return True
+EndFunction
+
+Int Function HistoryCount() Global
+	{Lines of history in this save.}
+	Return StorageUtil.StringListCount(None, "aot_hist_key")
+EndFunction
+
+String Function HistoryKey(Int aiIndex) Global
+	Return StorageUtil.StringListGet(None, "aot_hist_key", aiIndex)
+EndFunction
+
+Int Function HistoryDay(Int aiIndex) Global
+	{The game day of the line (whole days, as JoinedDay).}
+	Return StorageUtil.IntListGet(None, "aot_hist_day", aiIndex)
+EndFunction
+
+String Function HistoryText(Int aiIndex) Global
+	{The text of the line now: the translation of its key, or the English of the table; "" when neither has it.}
+	String k = HistoryKey(aiIndex)
+	If k == ""
+		Return ""
+	EndIf
+	Return AoT_Core.T(k, JsonUtil.GetStringValue(HistoryTextPath(), k, ""))
+EndFunction
+
+String Function HistoryLine()
+	{The payload value: "day:text^day:text", oldest first; "" with no line (the page then hides the section).}
+	String out = ""
+	Int n = HistoryCount()
+	Int i = 0
+	While i < n
+		String t = OneLine(HistoryText(i))
+		If t != ""
+			If out != ""
+				out += "^"
+			EndIf
+			out += HistoryDay(i) + ":" + t
+		EndIf
+		i += 1
+	EndWhile
+	Return out
+EndFunction
+
 Function BuyPerk(Int aiSlot, Int aiIndex)
 	{A click on a node the page drew as buyable. The page decides nothing: the state
 	is read again here, and TryBuyPerk re-checks everything. The trace line carries
@@ -2192,13 +2324,16 @@ Function ShowPlain()
 	; D154: a card already in the hand goes away first (focus refused, page silent)
 	AnimClose("plain")
 	String rankLetter = RankLetter(AoT_Core.GetRank())
-	String text = "Adventurer card - rank " + rankLetter + ", level " + Game.GetPlayer().GetLevel() + ". Points " + AoT_Core.GetPoints()
+	; D600: three keys; the points with their step are one value
+	String pts = AoT_Core.GetPoints() as String
 	Int step = AoT_Core.LadderStep(AoT_Core.GetRank())
 	If step >= 0
-		text += " / " + step
+		pts += " / " + step
 	EndIf
+	String text = AoT_Core.T2("$AoT_Card_Plain{}{}", "Adventurer card - rank {}, level {}.", rankLetter, Game.GetPlayer().GetLevel() as String)
+	text += " " + AoT_Core.T1("$AoT_Card_PlainPoints{}", "Points {}.", pts)
 	If AoT_Core.IsPromotionEligible()
-		text += ". Ready for the promotion exam."
+		text += " " + AoT_Core.T("$AoT_Card_PlainExam", "Ready for the promotion exam.")
 	EndIf
 	Debug.MessageBox(text)
 EndFunction

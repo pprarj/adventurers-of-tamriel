@@ -233,6 +233,7 @@ than its own refuses to write.
 | `aot_schema` | Int | global | persisted-format version, 2 (a save at 1 is migrated on its first write; no other key changes) |
 | `aot_joined_day` | Int | global | game day the player joined (schema 2) |
 | `aot_card_tree_0` to `aot_card_tree_4` | String | global | skill chosen for each card column; absent or empty = none (schema 2) |
+| `aot_uniform_swap` | Int | global | 1 or more once the staff the save already held were changed into the guild uniform (`AoT_Hall.SwapUniforms`, at load) |
 | `aot_rank` | Int | global | the rank; its only writer is `Promote()` |
 | `aot_points` | Int | global | points inside the current rank |
 | `aot_bands_paid` | Int list | global | bands whose fee was paid |
@@ -240,6 +241,18 @@ than its own refuses to write.
 | `aot_open` | Int list | global | ids of the contracts still open |
 | `aot_contract_kind` | Int list | global | kind of a contract, one entry `id * 16 + kind` written once at open, kind 1 to 15; absent = a board contract. Added without a schema change: the ledger entry keeps its layout |
 | `aot_contract_id` | Int | the contract's `Quest` | id of that quest's latest contract |
+| `aot_gld` | Int list | global | the guild board, one entry per guild of `guilds.json` (index 0 = the Unregistered): `state + 8 * relation + 64 * points`, state 0 never seen, 1 live, 2 gone; relation 1 neutral. Absent = never seeded (the first hall entry seeds it) |
+| `aot_gld_day` | Float | global | game day of the last count's period boundary |
+| `aot_gld_bottom`, `aot_gld_bottom_n` | Int | global | 1 + the index of the guild last at the bottom of the board, and the periods in a row it stayed there |
+| `aot_gld_adv` | Int list | global | the guild of each hall adventurer, in the order of the form list of `AdventurersOfTamriel_Guilds.esp`: 1 none, 2 + the guild index |
+| `aot_rkn` | Int list | global | the individual ranking, one entry per name of `guilds.json`: `state + 8 * points`, state 0 never seen, 1 on the board, 2 retired |
+| `aot_score` | Int | global | the player's ranking points (not the rank points) |
+| `aot_score_init` | Int | global | 1 or more once the ranking points started (a member's save starts at the total of its rank, once) |
+| `aot_pg_name` | String | global | the name of the player's own guild; present = it exists |
+| `aot_pg_members` | Form list | global | the companions registered at the attendant (never the player) |
+| `aot_pg_pts` | Int | global | the guild's ranking points (the same delta as `aot_score`, floor 0) |
+| `aot_pg_since` | Float | global | game day the guild was founded |
+| `aot_pg_day` | Float | global | game day it fell below the minimum of members; absent = not below |
 | package override (`ActorUtil`) | `FollowPlayer`, priority 100 | the rescued person | added when the player frees her, removed when she is led out of the place and when the contract closes (D263) |
 
 Ledger entry: `state + 8 * band + 64 * (delta + 1024)`, with `state` 1 to 5 (5 = void: closed with no points),
@@ -249,6 +262,42 @@ division decodes it. Zero is never a valid entry, id or state, because
 
 Eligibility, career totals and per-state counts are derived from these keys
 and are never stored.
+
+## Translatable text
+
+How to make a translation, for translators: [TRANSLATING.md](TRANSLATING.md).
+This section is how the code reads the text.
+
+Every line the player reads from a script or from the settings page comes from
+`Interface/Translations/AdventurersOfTamriel_<LANGUAGE>.txt` (UTF-16 LE with a
+byte order mark, one `key<TAB>value` per line, CRLF). The release ships the
+English file under all eleven language names, so a missing translation shows
+English and never a raw key.
+
+- **Keys** start with `$AoT_`, then the area (`MCM`, `Msg`, `List`, `Card`,
+  `Note`, `Skill`, `Hold`, `Mat`) and a name in CamelCase:
+  `$AoT_MCM_CardKey`, `$AoT_Msg_NotMember`.
+- **Values** are marked by `{}`, and the key carries one `{}` per value, in
+  the same number as the text: `$AoT_List_PlaceBand{}{}` holds `{}, band {}`.
+  A translation may move a `{}` but must keep the count. A value is inserted as
+  it is.
+- **A line break is never inside a value.** Text that spans lines is split into
+  one key per line, and the script joins them.
+- **The settings page** (`AoT_MCM`) passes `$AoT_...` keys to SkyUI, which
+  looks them up itself. Text built from parts (the column labels, the
+  key-conflict message, skill names) goes through the script functions below.
+- **Scripts** call `AoT_Core.T(key, english)`, `T1(key, english, value)` or
+  `T2(key, english, value1, value2)`. The lookup is Lodestone's translator; when
+  it is missing or the key does not resolve, the English written in the call is
+  shown, filled the same way. The English in the call and the English file must
+  say the same thing.
+- **Identifiers stay English.** Hold names and rank materials are keys of the
+  JSON config and of saved state; only their label is translated
+  (`$AoT_Hold_<name>`, `$AoT_Mat_<name>`, `AoT_Core.HoldLabel`,
+  `AoT_Core.MaterialLabel`). The labels a contract note gets on the board
+  (`[Band X]`, `[Above Rank]`, `[Near <hold>]`) are translated too, and the
+  board removes them before labelling again in either spelling, so a note
+  labelled in English in an older save is relabelled cleanly.
 
 ## The adventurer card (`AoT_Card`, `Panel/card.html`, `AoT_MCM`)
 
@@ -262,6 +311,62 @@ A one-screen web panel with the player's own record (rank, level, joined date, p
 - Which trees: the skills chosen in the MCM page (`AoT_MCM`, five menus, each listing the skills whose tree is loaded plus "(none)"; the same skill is refused twice). With every menu on "(none)" the card shows the five skills of highest level. The choice lives in the save, never in a script.
 - The page is `Panel/card.html` plus `Panel/fonts/` (Cinzel 500 and 700 as `.woff2`, `OFL.txt` with the license; no request leaves the page). The whole folder is packed for `PrismaUI/views/AdventurersOfTamriel/` (Prisma UI, the backend the card is tested on) and `Magelight/AdventurersOfTamriel/` (Magelight UI, same page). ES5 only, so the same file runs on both.
 - The main plugin `AdventurersOfTamriel.esp` carries two Start Game Enabled quests: `AoT_CardQuest` (script `AoT_Card`) and `AoT_MCMQuest` (script `AoT_MCM`, a SkyUI `SKI_ConfigBase`). The card and the settings page are part of the base mod, and Lodestone, a panel framework (Prisma UI or Magelight UI) and SkyUI are requirements of the mod.
+
+## The ranking board (`AoT_RankingBoard`, `AoT_Ranking`, `Panel/ranking.html`)
+
+From 1.5 every hall has a second board, "Guild Rankings": the activator `AoT_GuildRankingBoard` (`0x801` of
+`AdventurersOfTamriel_Guilds.esp`, the mesh of the contracts board) with the object script `AoT_RankingBoard`.
+
+- `AoT_Hall._EnsureRankBoard` places one per hall, under the StorageUtil key `aot_rboard_ref_<hold>`. Its spot is the
+  float list `aot_hall_rankboard_<n>` of `Config/AdventurersOfTamriel/halls.json` (x, y, z and the rotation Z in degrees,
+  in the hall cell), not a marker of the hall plugin: it is placed disabled at the contracts board marker, set on its
+  spot, then enabled. Without the guilds plugin nothing is placed.
+- Activating it runs the guild count (`AoT_Guilds.Tally`, a no-op when no period is due) and opens `ranking.html` through
+  the same `WebUI*` bridge and handshake as the card (view `AdventurersOfTamrielRanking`; the page says `ready`, then
+  focus; a watchdog closes it when the focus is lost). Esc and the Close button close it.
+- Payload (`AoT_Ranking.Payload`): `r_lang|<code>`, one `g|pos=|name=|pts=|u=|me=` per live guild (u=1 the Unregistered,
+  me=1 the player's own guild),
+  one `n|pos=|name=|rank=|hold=|guild=|pts=|me=` per name on the board with the player among them when inside, and
+  `me|score=|position=|in=|gap=|last=|board=`. The order is the one of `AoT_Guilds.DumpToLog`.
+- No panel, a refused view or a page that does not answer: `AoT_Ranking.ShowPlain`, a message box with the first ten
+  guild lines.
+
+## The player's guild (`AoT_PlayerGuild`, `Panel/guildname.html`)
+
+From 1.5 a member of rank C or higher may found a guild at the attendant, for `aot_pg_price` gold, with companions at
+their side. The quest `AoT_PlayerGuildQuest` (`0x802` of `AdventurersOfTamriel_Guilds.esp`) carries the script; the
+values live in `guilds.json` (`aot_pg_*`).
+
+- Topics: "I want to found my own guild." (action 40) and "Register my companions." (action 41) of
+  `AoT_Attendant.RunAction`; the globals `AoT_PGState` and `AoT_PGPrice` gate them. The refusal has two lines, picked
+  by the global `AoT_PGNeed` (the companions needed, the player not counted, `MinFor(Manager()) - 1`): one companion,
+  else two.
+- A member is alive, a player teammate, an NPC (`ActorTypeNPC`), not a summon, and registered. The count includes the
+  player. Minimum `aot_pg_min` when a follower manager is loaded, `aot_pg_min_nonff` with the vanilla follower system
+  only. `AoT_PlayerGuild.Manager()` detects the manager: Nether's Follower Framework (read without a master), else the
+  first plugin of the list `aot_pg_mgr_plugin` that is loaded, else the first SKSE plugin of `aot_pg_mgr_dll` that
+  `SKSE.GetPluginVersion` knows (the name the DLL declares to SKSE, not the file name). A new manager is a line in
+  `guilds.json`, with no recompile. The cap is `1 + nwsFollowerMaxCount` with NFF, `1 + aot_pg_max_followers` with
+  another manager, else the minimum. Each minimum computed logs `[AoT] PlayerGuild: manager=<nff|plugin:..|dll:..|vanilla>`.
+- The list is read at a hall entry and the ranking board (`AoT_Guilds.Tally`) and when a contract closes; below the
+  minimum one game-time timer of `aot_pg_days` days starts, and the guild is undone when it runs out.
+- The name page (`AoTOnGuildName`, `AoTGuildNameAction`, `AoTGuildNameLog`) has a text field and a clickable list of
+  `aot_pg_names`; without a panel a name of that list is drawn. The gold is taken only when a name comes back.
+- The card gets `c_guild`, `c_guild_n`, `c_guild_pos`, `c_guild_left`, always sent and empty without a guild.
+
+### Work for the player's guild: missions only for a guild
+
+Missions of kind 2 (`AoT_Contract.Kind`, written to the ledger by `TryOpen`) are given only to a player with a
+guild. Their lists are in `missions.json`: `aot_mis_guild_flst` (one FormList per band, local ids of the missions
+plugin, 0 for a band with none) and `aot_req_guild_flst` (the master's requests).
+
+- One gate, `AoT_PlayerGuild.GuildOnlyGate(who)`: the player's guild exists and fewer than `aot_guild_only_cap` of these quests
+  run (an untaken offer counts). It logs `[AoT] GuildOnly: gate who= guild= live= cap= open2= pass=`.
+- The master's rank line tries a guild request first, outside the common request cap; without a guild, or at the
+  cap, the common request as before. The giver roll of the hall never draws them.
+- The board adds at most `aot_guild_board_offers` of them per refresh, after the common offers and outside their count;
+  the note name ends with ` [Your Guild]` (`$AoT_Note_Company`; 1.5.0 test builds wrote ` [Company]`, still cut).
+- A guild undone while one is open: that contract goes on until it closes; the gate stays closed.
 
 ## The missions plugin (`AdventurersOfTamriel_Missions.esp`)
 

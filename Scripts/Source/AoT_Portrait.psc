@@ -241,38 +241,24 @@ Int Function ReasonMinVersion() Global
 EndFunction
 
 String Function RefusalText(Int aiCameraState) Global
-	{The reason the page shows for a refused capture (D169). With Lodestone 1.54.0 or newer the text follows the code the
-	native gives for the capture that just failed; below it, or with no code, the camera state tells the two cases the
-	player can fix. D161: the state the last Take() captured in wins over the one the caller read before it (Take()
-	leaves the first person by itself).}
+	{The code of why a capture was refused (D169, D611); the page writes the words. With Lodestone 1.54.0 or newer it is
+	the code the native gives for the capture that just failed; below it, or with no code, the camera state tells the two
+	cases the player can fix. D161: the state the last Take() captured in wins over the one the caller read before it
+	(Take() leaves the first person by itself).}
 	If Lodestone.GetVersion() >= ReasonMinVersion()
 		String code = Lodestone.GetPlayerPortraitFailure()
 		Debug.Trace("[AoT] Portrait: refusal code=" + code)
-		If code == "busy"
-			Return "A portrait was still being taken. Wait a moment and take it again."
-		ElseIf code == "menu"
-			Return "A menu was open. Close it and take the portrait again."
-		ElseIf code == "firstperson"
-			Return "The portrait needs the plain third-person view: not on a mount, at furniture or in the free camera."
-		ElseIf code == "camera"
-			Return "The camera did not stay where the portrait needs it. Take it again; if it repeats, the camera of another mod is moving it."
-		ElseIf code == "face"
-			Return "Your character is turned away from the camera. Face the camera and take it again."
-		ElseIf code == "faded"
-			Return "The camera is too close to a wall behind you. Step away from the wall and take it again."
-		ElseIf code == "load"
-			Return "A game was loading. Take the portrait again."
-		ElseIf code == "other"
-			Return "The portrait could not be taken. Take it again."
+		If code == "busy" || code == "menu" || code == "firstperson" || code == "camera" || code == "face" || code == "faded" || code == "load" || code == "other"
+			Return code
 		EndIf
 	EndIf
 	aiCameraState = StorageUtil.GetIntValue(None, "aot_portrait_take_cam", aiCameraState)
 	If aiCameraState == 0
-		Return "Switch to the third-person view and take it again."
+		Return "switch"
 	ElseIf aiCameraState != 8 && aiCameraState != 9
-		Return "The portrait needs the plain third-person view."
+		Return "third"
 	EndIf
-	Return "The portrait was not taken. Face the camera and take it again."
+	Return "none"
 EndFunction
 
 Function Confirm(String asNewFile, Int aiBackground, Int aiHelmet = -1) Global

@@ -562,12 +562,13 @@ Function SyncRankBonus(String asWhy) Global
 		EndIf
 		i += 1
 	EndWhile
-	Log("[AoT-F18e4] rank bonus " + asWhy + ": rank=" + GetRank() + " on=" + RankBonusOn() + " member=" + IsMember() + " ability=" + want + " added=" + added + " removed=" + removed)
+	Log("[AoT] rank bonus " + asWhy + ": rank=" + GetRank() + " on=" + RankBonusOn() + " member=" + IsMember() + " ability=" + want + " added=" + added + " removed=" + removed)
 EndFunction
 
 String Function RankBonusText() Global
-	{D231, D234: one line for the card, the bonus of the current rank: "+50 health, +50 magicka, +50 stamina, -15% guild
-	fees"; contract gold only when its column is not zero; "off" when the settings page turned it off, "" before joining.}
+	{D231, D234, D611: the bonus of the current rank as code and number, "health=50;magicka=50;stamina=50;gold=5;fee=15",
+	only the columns that are not zero; the page writes the words. "none" with no bonus, "off" when the settings page
+	turned it off, "" before joining.}
 	If !IsMember()
 		Return ""
 	EndIf
@@ -577,23 +578,23 @@ String Function RankBonusText() Global
 	String t = ""
 	Int v = RankBonus("aot_bonus_health")
 	If v > 0
-		t = "+" + v + " health"
+		t = "health=" + v
 	EndIf
 	v = RankBonus("aot_bonus_magicka")
 	If v > 0
-		t = _JoinBonus(t, "+" + v + " magicka")
+		t = _JoinBonus(t, "magicka=" + v)
 	EndIf
 	v = RankBonus("aot_bonus_stamina")
 	If v > 0
-		t = _JoinBonus(t, "+" + v + " stamina")
+		t = _JoinBonus(t, "stamina=" + v)
 	EndIf
 	v = RankBonus("aot_bonus_gold_pct")
 	If v > 0
-		t = _JoinBonus(t, "+" + v + "% contract gold")
+		t = _JoinBonus(t, "gold=" + v)
 	EndIf
 	v = RankBonus("aot_bonus_fee_pct")
 	If v > 0
-		t = _JoinBonus(t, "-" + v + "% guild fees")
+		t = _JoinBonus(t, "fee=" + v)
 	EndIf
 	If t == ""
 		Return "none"
@@ -605,7 +606,7 @@ String Function _JoinBonus(String asLeft, String asRight) Global
 	If asLeft == ""
 		Return asRight
 	EndIf
-	Return asLeft + ", " + asRight
+	Return asLeft + ";" + asRight
 EndFunction
 
 ; ---------------------------------------------------------------------------
@@ -912,6 +913,17 @@ Bool Function ExpireContract(Int aiId) Global
 	Return _Close(aiId, 4)
 EndFunction
 
+Bool Function AbandonContractTyped(Int aiId, Int aiType) Global
+	{D547: AbandonContract that also names the point type of the mission, so the ranking loss is the share of what it
+	would give. The rank points are the same as AbandonContract.}
+	Return _CloseTyped(aiId, 3, aiType)
+EndFunction
+
+Bool Function ExpireContractTyped(Int aiId, Int aiType) Global
+	{D547: ExpireContract with the mission's point type (see AbandonContractTyped).}
+	Return _CloseTyped(aiId, 4, aiType)
+EndFunction
+
 Bool Function VoidContract(Int aiId) Global
 	{The contract never stood (its quest was cleaned up before anything happened): closes it
 	with no points and no loss. Once per contract.}
@@ -954,6 +966,8 @@ Bool Function Promote() Global
 	EndIf
 	StorageUtil.SetIntValue(None, "aot_rank", current + 1)
 	StorageUtil.SetIntValue(None, "aot_points", 0)
+	; D547: the ranking points of the promotion (and of the emergency call, A to S), where the rank is written
+	AoT_Guilds.OnPromoted(current, ExamKind(current) == 2)
 	InvalidateBoards()
 	SyncRankBonus("promotion")
 	; Public contract 1.0: tell other mods. numArg = the new rank (0 = F ... 6 = S), strArg empty.
@@ -1081,7 +1095,7 @@ EndFunction
 
 Bool Function _CloseTyped(Int aiId, Int aiNewState, Int aiType) Global
 	{Moves an open contract to a final state and applies its delta, once. aiType weighs only a completion (D402); the
-	abandon and expired deltas of the table do not change.}
+	abandon and expired deltas of the table do not change. The ranking points follow from here (D547).}
 	Int entry = _Entry(aiId)
 	If entry <= 0 || entry % 8 != 1
 		Return False
@@ -1117,5 +1131,188 @@ Bool Function _CloseTyped(Int aiId, Int aiNewState, Int aiType) Global
 	StorageUtil.IntListSet(None, "aot_contracts", aiId - 1, _Pack(aiNewState, band, applied))
 	; Fase 15 etapa 12 (D107): completed, abandoned, expired or void, the contract leaves the abandon list
 	AoT_Attendant.MarkListDirty("close id=" + aiId + " state=" + aiNewState)
+	AoT_Guilds.OnContractClosed(aiId, aiNewState, band, aiType)
+	; Fase 19 etapa M4 (D372, D375): a completion tells its listeners, after the close is written and once per contract
+	; (the claim above lets one caller through); numArg is the band. Abandoned, expired and void send nothing.
+	If aiNewState == 2
+		Game.GetPlayer().SendModEvent("AoT_ContractClosed", "", band as Float)
+	EndIf
 	Return True
+EndFunction
+
+; ---------------------------------------------------------------------------
+; Text the player reads (D600 to D603)
+; ---------------------------------------------------------------------------
+; Every line the player reads goes through T, T1 or T2: the key is looked up in
+; Interface/Translations/AdventurersOfTamriel_<LANGUAGE>.txt by Lodestone, and the
+; English written here is shown when the key does not resolve (no Lodestone with
+; the translator, the table not up yet, the key missing or empty). The key itself
+; never reaches the screen. Keys are written with their "{}" as the file holds them.
+
+String Function T(String asKey, String asEnglish) Global
+	{The translation of a key with no value, or asEnglish.}
+	If Lodestone.GetVersion() < 1033000 || Lodestone.GetTranslationStatus(asKey) != 0
+		Return asEnglish
+	EndIf
+	Return Lodestone.TranslatePlain(asKey)
+EndFunction
+
+String Function T1(String asKey, String asEnglish, String asArg) Global
+	{The translation of a key with one a slot, filled with asArg; else asEnglish filled the same way.}
+	If Lodestone.GetVersion() < 1033000 || Lodestone.GetTranslationStatus(asKey) != 0
+		Return _Fill(asEnglish, asArg, "", 1)
+	EndIf
+	Return Lodestone.TranslateOne(asKey, asArg)
+EndFunction
+
+String Function T2(String asKey, String asEnglish, String asArg1, String asArg2) Global
+	{The translation of a key with two slots, filled in order; else asEnglish filled the same way.}
+	If Lodestone.GetVersion() < 1033000 || Lodestone.GetTranslationStatus(asKey) != 0
+		Return _Fill(asEnglish, asArg1, asArg2, 2)
+	EndIf
+	Return Lodestone.TranslateTwo(asKey, asArg1, asArg2)
+EndFunction
+
+String Function _Fill(String asText, String asArg1, String asArg2, Int aiCount) Global
+	{The English fallback filled as Lodestone fills a translation: one value takes the last a slot, two values take the
+	first two in order. The values are inserted as they are, a slot marker inside one included.}
+	Int p1 = StringUtil.Find(asText, "{}")
+	If p1 < 0
+		Return asText
+	EndIf
+	If aiCount == 1
+		Int nxt = StringUtil.Find(asText, "{}", p1 + 2)
+		While nxt >= 0
+			p1 = nxt
+			nxt = StringUtil.Find(asText, "{}", p1 + 2)
+		EndWhile
+		Return _Head(asText, p1) + asArg1 + StringUtil.Substring(asText, p1 + 2)
+	EndIf
+	Int p2 = StringUtil.Find(asText, "{}", p1 + 2)
+	If p2 < 0
+		Return _Head(asText, p1) + asArg1 + StringUtil.Substring(asText, p1 + 2)
+	EndIf
+	Return _Head(asText, p1) + asArg1 + StringUtil.Substring(asText, p1 + 2, p2 - p1 - 2) + asArg2 + StringUtil.Substring(asText, p2 + 2)
+EndFunction
+
+String Function _Head(String asText, Int aiLen) Global
+	{The first aiLen characters ("" for 0: Substring with length 0 means "to the end").}
+	If aiLen <= 0
+		Return ""
+	EndIf
+	Return StringUtil.Substring(asText, 0, aiLen)
+EndFunction
+
+String Function HoldLabel(String asHold) Global
+	{D601: the name of a hold as the player reads it. asHold is the key of halls.json and stays the key everywhere else.}
+	If asHold == ""
+		Return ""
+	EndIf
+	Return T("$AoT_Hold_" + asHold, asHold)
+EndFunction
+
+String Function MaterialLabel(String asMaterial) Global
+	{D601: the name of a rank material (aot_rank_material of points.json) as the player reads it.}
+	If asMaterial == ""
+		Return ""
+	EndIf
+	Return T("$AoT_Mat_" + asMaterial, asMaterial)
+EndFunction
+
+; D602: the labels the board writes after a note's name. Each starts with one space, written here and not in the file.
+String Function NoteBand(Int aiBand) Global
+	Return " " + T1("$AoT_Note_Band{}", "[Band {}]", StringUtil.Substring("FEDCBA", aiBand, 1))
+EndFunction
+
+String Function NoteAboveRank() Global
+	Return " " + T("$AoT_Note_AboveRank", "[Above Rank]")
+EndFunction
+
+String Function NoteNear(String asHold) Global
+	Return " " + T1("$AoT_Note_Near{}", "[Near {}]", HoldLabel(asHold))
+EndFunction
+
+String Function NoteCompany() Global
+	{Fase 19 etapa 12 (D576): the mark of a guild-only mission, written last after the other labels. Fase 19 etapa T
+	(D1050): "[Your Guild]"; the key keeps its name.}
+	Return " " + T("$AoT_Note_Company", "[Your Guild]")
+EndFunction
+
+Int Function NoteCut(String asName) Global
+	{D602: where the labels of a note's name begin, -1 without one. Both spellings are searched: the English one (a note
+	labelled before a translation was installed, or in a save from 1.4.0) and the one this language writes. A label
+	with a value is searched by its fixed part, the text before its slot (filled with the slot marker itself, which Lodestone
+	inserts as it is).}
+	Int cut = _Earlier(-1, StringUtil.Find(asName, " [Band "))
+	cut = _Earlier(cut, StringUtil.Find(asName, " [Above Rank]"))
+	cut = _Earlier(cut, StringUtil.Find(asName, " [Near "))
+	cut = _Earlier(cut, _FindStem(asName, " " + T1("$AoT_Note_Band{}", "[Band {}]", "{}")))
+	cut = _Earlier(cut, _FindStem(asName, NoteAboveRank()))
+	cut = _Earlier(cut, StringUtil.Find(asName, " [Company]"))
+	cut = _Earlier(cut, StringUtil.Find(asName, " [Your Guild]"))
+	cut = _Earlier(cut, _FindStem(asName, NoteCompany()))
+	Return _Earlier(cut, _FindStem(asName, " " + T1("$AoT_Note_Near{}", "[Near {}]", "{}")))
+EndFunction
+
+Int Function _FindStem(String asName, String asLabel) Global
+	{The position of asLabel cut before its slot; -1 when what is left is only the space (a label that starts with
+	its value has no fixed part to search, and the English spelling still cuts it).}
+	String stem = asLabel
+	Int at = StringUtil.Find(stem, "{}")
+	If at >= 0
+		stem = _Head(stem, at)
+	EndIf
+	If StringUtil.GetLength(stem) < 2
+		Return -1
+	EndIf
+	Return StringUtil.Find(asName, stem)
+EndFunction
+
+Int Function _Earlier(Int aiCut, Int aiAt) Global
+	If aiAt > 0 && (aiCut < 0 || aiAt < aiCut)
+		Return aiAt
+	EndIf
+	Return aiCut
+EndFunction
+
+; ---------------------------------------------------------------------------
+; Plugin older than the scripts (D604)
+; ---------------------------------------------------------------------------
+String Function StalePlugin() Global
+	{The first plugin of the Core that is installed and lacks a record it gained in 1.4.0 (most often a translated
+	plugin of an older version over this one); "" when every one is current. A plugin not installed is not checked.
+	_Missions is new in 1.4.0: no older one exists to be checked.}
+	If _Stale("AdventurersOfTamriel.esp", 0x000FCD)
+		Return "AdventurersOfTamriel.esp"
+	ElseIf _Stale("AdventurersOfTamriel_Interiors1.esp", 0x000EE1)
+		Return "AdventurersOfTamriel_Interiors1.esp"
+	ElseIf _Stale("AdventurersOfTamriel_Interiors2.esp", 0x000ED3)
+		Return "AdventurersOfTamriel_Interiors2.esp"
+	ElseIf _Stale("AdventurersOfTamriel_Interiors3.esp", 0x000F6E)
+		Return "AdventurersOfTamriel_Interiors3.esp"
+	EndIf
+	Return ""
+EndFunction
+
+Bool Function _Stale(String asFile, Int aiId) Global
+	Return Game.IsPluginInstalled(asFile) && !Game.GetFormFromFile(aiId, asFile)
+EndFunction
+
+Function WarnStalePlugin(String asWhere) Global
+	{D604: one message box per game session when a Core plugin is older than the scripts. Called on load, on opening
+	the settings page and on the card key, because an old main plugin has no reload quest. The session is told by the
+	play time at which it started (real time minus real hours played), kept in the save: it does not move while one
+	save is played, and it changes when another save is loaded or the game starts again.}
+	String bad = StalePlugin()
+	If bad == ""
+		Return
+	EndIf
+	Float mark = Utility.GetCurrentRealTime() - Game.GetRealHoursPassed() * 3600.0
+	Float last = StorageUtil.GetFloatValue(None, "aot_stale_mark", 0.0)
+	Debug.Trace("[AoT-F20e1] stale plugin " + bad + " at " + asWhere + " mark=" + mark + " last=" + last)
+	If last != 0.0 && Math.Abs(mark - last) < 300.0
+		Return
+	EndIf
+	StorageUtil.SetFloatValue(None, "aot_stale_mark", mark)
+	Debug.MessageBox(T1("$AoT_Msg_StalePlugin{}", "Adventurers of Tamriel: {} is older than the mod's scripts, and parts of the guild will be missing. The usual cause is a translation made for another version of the mod installed over this one. Install the translation made for this version, or remove it.", bad))
 EndFunction

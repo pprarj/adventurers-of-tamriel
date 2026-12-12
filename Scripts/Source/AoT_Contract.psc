@@ -83,18 +83,24 @@ Function TryOpen()
 		Return
 	EndIf
 	Int id = AoT_Core.FindOpenContract(self as Quest)
+	Bool opened = False
 	If id == 0
 		id = AoT_Core.OpenContract(self as Quest, Band)
+		opened = id > 0
 		If id > 0 && Kind > 0
 			AoT_Core.SetContractKind(id, Kind)
 		EndIf
 	EndIf
-	Debug.Trace("[AoT-F9] TryOpen " + self + " band=" + Band + " hold=" + HoldIndex + " -> id=" + id + " dungeon=" + DungeonLocation())
+	Debug.Trace("[AoT] TryOpen " + self + " band=" + Band + " hold=" + HoldIndex + " -> id=" + id + " dungeon=" + DungeonLocation())
 	If id > 0
 		StorageUtil.SetFormValue(None, "aot_own_q" + id, self as Quest)
 		MirrorStage(20)
 		SetObjectiveDisplayed(20)
 		AoT_Crystals.Arm(self)
+		; Fase 19 etapa 13 (D582): the rival draw, once, when the ledger entry is new
+		If opened
+			AoT_Rivals.Roll(self, id)
+		EndIf
 	EndIf
 EndFunction
 
@@ -103,13 +109,13 @@ Bool Function TryComplete()
 	(aot_to_report), who pays the points and the gold (Deliver). Calling it again changes nothing.}
 	Int id = AoT_Core.FindOpenContract(self as Quest)
 	If id == 0
-		Debug.Trace("[AoT-F9] TryComplete no open contract on " + self)
+		Debug.Trace("[AoT] TryComplete no open contract on " + self)
 		Return False
 	EndIf
 	If !StorageUtil.FormListHas(None, "aot_to_report", self as Quest)
 		StorageUtil.FormListAdd(None, "aot_to_report", self as Quest, False)
 		SetObjectiveCompleted(20)
-		Debug.Trace("[AoT-F14] contract done, to report: id=" + id + " " + self)
+		Debug.Trace("[AoT] contract done, to report: id=" + id + " " + self)
 	EndIf
 	Return True
 EndFunction
@@ -125,6 +131,17 @@ Int Function MissionPointType()
 	Return 0
 EndFunction
 
+Int Function DeliveryGold(Int aiClass)
+	{D525: the gold the guild puts on the player at the delivery: GoldFor of the class and band (D400). A subclass whose
+	reward was paid elsewhere answers 0.}
+	Return AoT_Core.GoldFor(aiClass, Band)
+EndFunction
+
+String Function DeliveryGoldNote(Int aiGold)
+	{D525: the gold field of the delivery line (AoT_Core.LogDelivery): the number, or where the reward went.}
+	Return aiGold as String
+EndFunction
+
 Bool Function Deliver()
 	{Fase 14 etapa 2: reported at the attendant. The ledger closes as completed (the band's points times the weight of the
 	mission's type, D402) and the gold of the mission's class and band is paid (AoT_Core.GoldFor, D400); then the quest
@@ -132,7 +149,7 @@ Bool Function Deliver()
 	Int id = AoT_Core.FindOpenContract(self as Quest)
 	If id == 0
 		StorageUtil.FormListRemove(None, "aot_to_report", self as Quest, True)
-		Debug.Trace("[AoT-F14] Deliver no open contract on " + self)
+		Debug.Trace("[AoT] Deliver no open contract on " + self)
 		Return False
 	EndIf
 	Int goldClass = MissionGoldClass()
@@ -140,16 +157,16 @@ Bool Function Deliver()
 	Bool ok = AoT_Core.CompleteContractTyped(id, pointType)
 	Int gold = 0
 	If ok
-		gold = AoT_Core.GoldFor(goldClass, Band)
+		gold = DeliveryGold(goldClass)
 		If gold > 0
 			Game.GetPlayer().AddItem(Game.GetForm(0x0000000F), gold)
 		EndIf
-		AoT_Core.LogDelivery(id, goldClass, Band, gold as String, pointType)
+		AoT_Core.LogDelivery(id, goldClass, Band, DeliveryGoldNote(gold), pointType)
 		CompleteShownObjectives()
 		MirrorStage(100)
 		Finish(id)
 	EndIf
-	Debug.Trace("[AoT-F14] Deliver id=" + id + " -> " + ok + " gold=" + gold + " points=" + AoT_Core.GetPoints())
+	Debug.Trace("[AoT] Deliver id=" + id + " -> " + ok + " gold=" + gold + " points=" + AoT_Core.GetPoints())
 	Return ok
 EndFunction
 
@@ -206,11 +223,11 @@ EndFunction
 Bool Function TryAbandon()
 	Int id = AoT_Core.FindOpenContract(self as Quest)
 	If id == 0
-		Debug.Trace("[AoT-F9] TryAbandon no open contract on " + self)
+		Debug.Trace("[AoT] TryAbandon no open contract on " + self)
 		Return False
 	EndIf
-	Bool ok = AoT_Core.AbandonContract(id)
-	Debug.Trace("[AoT-F9] AbandonContract id=" + id + " -> " + ok)
+	Bool ok = AoT_Core.AbandonContractTyped(id, MissionPointType())
+	Debug.Trace("[AoT] AbandonContract id=" + id + " -> " + ok)
 	If ok
 		CloseObjectives()
 		MirrorStage(105)
@@ -257,7 +274,7 @@ Function Retire()
 	EndIf
 	MirrorStage(110)
 	Stop()
-	Debug.Trace("[AoT-F9] retired offer " + self)
+	Debug.Trace("[AoT] retired offer " + self)
 EndFunction
 
 Bool Function WaitStopped()
@@ -273,8 +290,9 @@ EndFunction
 
 Function Finish(Int aiId)
 	{End of a taken contract: the note leaves the player and the quest stops (repeatable). The crystal kill event
-	is released first (D143).}
+	is released first (D143). Fase 19 etapa 13 (D586): the rival group of the contract, if any, leaves with it.}
 	AoT_Crystals.Disarm(self)
+	AoT_Rivals.Ended(self)
 	ObjectReference note = NoteRef()
 	If note
 		Game.GetPlayer().RemoveItem(note, 1, True)

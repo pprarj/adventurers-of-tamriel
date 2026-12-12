@@ -8,4 +8,6 @@ Event OnLoad()
 	If p
 		p.Repose(GetActorReference())
 	EndIf
+	; Fase 19 etapa 23 (D865): a name the Real Names - Extended renaming gave this master goes back to the base's
+	AoT_Hall._RestoreName(GetActorReference())
 EndEvent

@@ -3,7 +3,7 @@ Scriptname AoT_ContractRescue extends AoT_Contract
 person at the chest at the end of the Dungeon (alias 2 Chest, ref type BossContainer; alias 5 Person, created At the
 chest, D261). Until the player frees her she is a captive: the Protected alias, the vanilla CaptiveFaction and
 SetDontMove keep her alive and in place (D263). After the note the player frees her by activating her (stage 30); she
-then follows the player by a package override (ActorUtil, FollowPlayer), never as a teammate. Leaving the Dungeon with
+then follows the player by a package override (ActorUtil, AoT_RescueFollowPlayer since D1055), never as a teammate. Leaving the Dungeon with
 her completes the work, and the report at the attendant pays (stage 100). Her death after the note fails the contract
 (105). The abandon, the failure, the end and a retired offer take the override away and delete her.
 Aliases: 0 Hold, 1 Dungeon, 2 Chest, 3 Board (external), 4 Missive, 5 Person, 6 Player.}
@@ -15,6 +15,7 @@ Package _follow = None
 Bool _freed = False
 Bool _out = False
 Bool _closing = False
+Bool _followOwn = False
 
 Int[] Function OwnObjectives()
 	{D446: the objectives of this class's quests.}
@@ -39,12 +40,36 @@ Event OnInit()
 EndEvent
 
 Function Forms()
-	{D207: the two vanilla forms, read once by GetFormFromFile.}
+	{D207: the vanilla faction, read once by GetFormFromFile. D1055: the follow package is AoT_RescueFollowPlayer of the
+	missions plugin (aot_rescue_follow of missions.json), a Package that uses the template FollowPlayer. FollowPlayer
+	itself (Skyrim.esm 0x0750BE, the package up to 1.4.1) is a package template and does not run as an override, so a
+	freed person stood where she was. A save whose freed person still carries it moves her to the new package here.}
 	If !_captive
 		_captive = Game.GetFormFromFile(0x05ADD2, "Skyrim.esm") as Faction
 	EndIf
-	If !_follow
-		_follow = Game.GetFormFromFile(0x0750BE, "Skyrim.esm") as Package
+	If _followOwn
+		Return
+	EndIf
+	Package own = None
+	Int id = JsonUtil.GetIntValue(AoT_ContractsCtl.MissionsPath(), "aot_rescue_follow", 0)
+	If id > 0
+		own = Game.GetFormFromFile(id, AoT_ContractsCtl.MissionsPluginName()) as Package
+	EndIf
+	If !own
+		Debug.Trace("[AoT] Rescue: no follow package (aot_rescue_follow=" + id + "), " + self)
+		Return
+	EndIf
+	Package old = _follow
+	_follow = own
+	_followOwn = True
+	If old && old != own && _freed && !_out && !_closing
+		Actor p = PersonActor()
+		If p && !p.IsDead()
+			ActorUtil.RemovePackageOverride(p, old)
+			ActorUtil.AddPackageOverride(p, _follow, 100, 1)
+			p.EvaluatePackage()
+			Debug.Trace("[AoT] Rescue: " + p + " moved from " + old + " to " + _follow + ", " + self)
+		EndIf
 	EndIf
 EndFunction
 
@@ -76,8 +101,13 @@ EndFunction
 
 Function Hold()
 	{D263: a captive until freed, out of the hostiles' reach (CaptiveFaction) and standing still. Called by the Person
-	alias on init and on each load of her 3D, the only time a hostile can reach her.}
-	If _freed || _closing
+	alias on init and on each load of her 3D, the only time a hostile can reach her. D1055: a freed person only gets
+	the follow package of this build (Forms).}
+	If _closing
+		Return
+	EndIf
+	If _freed
+		Forms()
 		Return
 	EndIf
 	Actor p = PersonActor()
@@ -111,6 +141,9 @@ Function Free()
 		Return
 	EndIf
 	Forms()
+	If !_follow
+		Return
+	EndIf
 	_freed = True
 	p.RemoveFromFaction(_captive)
 	p.SetDontMove(False)
@@ -119,7 +152,7 @@ Function Free()
 	MirrorStage(30)
 	SetObjectiveCompleted(20)
 	SetObjectiveDisplayed(30)
-	AoT_Core.Log("[AoT] Rescue: freed " + p + ", follow override " + _follow + ", " + self)
+	Debug.Trace("[AoT] Rescue: freed " + p + ", follow override " + _follow + ", running " + p.GetCurrentPackage() + ", " + self)
 EndFunction
 
 Function CheckOut(String asWhy)
@@ -144,7 +177,7 @@ Function CheckOut(String asWhy)
 	p.EvaluatePackage()
 	TryComplete()
 	SetObjectiveCompleted(30)
-	AoT_Core.Log("[AoT] Rescue: " + p + " led out of " + dun + " (" + asWhy + "), to report, " + self)
+	Debug.Trace("[AoT] Rescue: " + p + " led out of " + dun + " (" + asWhy + "), to report, " + self)
 EndFunction
 
 Bool Function Near(Actor akA, Actor akB)
@@ -170,7 +203,7 @@ Function PersonDied(Actor akKiller)
 	If id == 0
 		Return
 	EndIf
-	Bool ok = AoT_Core.AbandonContract(id)
+	Bool ok = AoT_Core.AbandonContractTyped(id, MissionPointType())
 	AoT_Core.Log("[AoT] Rescue: the person died (killer " + akKiller + "), contract " + id + " failed -> " + ok + ", " + self)
 	If ok
 		CloseObjectives()
@@ -187,6 +220,7 @@ Function Release()
 	EndIf
 	Forms()
 	ActorUtil.RemovePackageOverride(p, _follow)
+	ActorUtil.RemovePackageOverride(p, Game.GetFormFromFile(0x0750BE, "Skyrim.esm") as Package)   ; D1055: the 1.4.1 one
 	p.RemoveFromFaction(_captive)
 	p.SetDontMove(False)
 	p.Delete()

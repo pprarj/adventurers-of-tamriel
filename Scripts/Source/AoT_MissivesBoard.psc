@@ -114,7 +114,7 @@ Function OfferContracts()
             if q != None
                 string note = ""
                 if aboveKind > 0
-                    note = " [Above Rank]"
+                    note = AoT_Core.NoteAboveRank()
                     SetAboveRankNote(q, note)
                     if aboveKind == 1
                         aboveOne += 1

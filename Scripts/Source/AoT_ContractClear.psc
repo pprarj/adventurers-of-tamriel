@@ -37,7 +37,7 @@ Bool Function TryComplete()
 	Int n = Recount(dun)
 	If !LairClear(dun, n)
 		If !IsStageDone(30)
-			Debug.Trace("[AoT-F10] Boss dead, " + dun + " not cleared: stage 30 on " + self + " hostiles=" + n)
+			Debug.Trace("[AoT] Boss dead, " + dun + " not cleared: stage 30 on " + self + " hostiles=" + n)
 			SetObjectiveCompleted(20)
 			MirrorStage(30)
 			SetObjectiveDisplayed(30)
@@ -58,7 +58,7 @@ Bool Function CloseLair(Location akDun, Int aiHostiles)
 	EndIf
 	PO3_Events_Form.UnregisterForActorKilled(self)
 	StorageUtil.FormListClear(self, SeenKey)
-	Debug.Trace("[AoT-F10] lair cleared " + akDun + " on " + self + " hostiles=" + aiHostiles)
+	Debug.Trace("[AoT] lair cleared " + akDun + " on " + self + " hostiles=" + aiHostiles)
 	Return Parent.TryComplete()
 EndFunction
 
@@ -114,7 +114,7 @@ Function CheckCleared()
 	EndIf
 	Location dun = DungeonLocation()
 	Int n = Recount(dun)
-	Debug.Trace("[AoT-F10] lair recount " + dun + " on " + self + " hostiles=" + n)
+	Debug.Trace("[AoT] lair recount " + dun + " on " + self + " hostiles=" + n)
 	If LairClear(dun, n)
 		CloseLair(dun, n)
 	EndIf

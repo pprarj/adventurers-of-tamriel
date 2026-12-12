@@ -1,0 +1,203 @@
+@charset "UTF-8";
+/* Adventurers of Tamriel - the texts of the card, of the portrait page, of the ranking
+   board and of the page that names the player's guild, in English.
+
+   To translate: copy this file to lang/<CODE>.css beside it (letters A to Z, for example lang/GERMAN.css), translate
+   the text between the quotes of each line, save as UTF-8, and write the same code as the value of $AoT_PanelLang in
+   Interface/Translations/AdventurersOfTamriel_<LANGUAGE>.txt.
+
+   - Each line is  --name: "text";  Keep the name, the colon, the two quotes and the semicolon; change only the text.
+   - Keep every {marker} of a line; put it where your language wants it. A line without one of its markers, an empty
+     text and a line left out are shown in English.
+   - A line that is not written as above is shown in English, and so may be the line after it; the rest of the card
+     stays in your language. The file is never run as a program, so a mistake in it can not stop the game.
+   - Write a quote inside a text as \" and a backslash as \\. A line break is \A followed by a space.
+   - A text longer than its place gets smaller, then ends in "...". Short is better.
+   - card-date: {day}, {month} (one of month-1 to month-12) and {year}. skill-*, band-* and hold-* are names used inside
+     other lines; list-comma and list-or go between the items of a list, spaces included.
+*/
+:root {
+  --card-title: "ADVENTURERS OF TAMRIEL";
+  --card-subtitle: "Member's card - carry it on contracts and show it to the steward";
+  --card-name: "NAME";
+  --card-level: "LEVEL";
+  --card-since: "MEMBER SINCE";
+  --card-lvup: "Level up available";
+  --card-standing: "STANDING";
+  --card-noname: "Adventurer";
+  --card-rank: "Adventurer, rank {rank}";
+  --card-date: "{day} {month}, 4E {year}";
+  --month-1: "Morning Star";
+  --month-2: "Sun's Dawn";
+  --month-3: "First Seed";
+  --month-4: "Rain's Hand";
+  --month-5: "Second Seed";
+  --month-6: "Midyear";
+  --month-7: "Sun's Height";
+  --month-8: "Last Seed";
+  --month-9: "Hearthfire";
+  --month-10: "Frostfall";
+  --month-11: "Sun's Dusk";
+  --month-12: "Evening Star";
+  --hold-whiterun: "Whiterun";
+  --hold-markarth: "The Reach";
+  --hold-windhelm: "Eastmarch";
+  --hold-dawnstar: "The Pale";
+  --hold-riften: "The Rift";
+  --hold-winterhold: "Winterhold";
+  --hold-morthal: "Hjaalmarch";
+  --hold-solitude: "Haafingar";
+  --hold-falkreath: "Falkreath";
+  --card-exam: "You have the points. The promotion exam is the next step.";
+  --card-progress-max: "Highest rank reached. Points this rank: {points}";
+  --card-progress-open: "Points this rank: {points}";
+  --card-progress-step: "Points {points} of {step} toward rank {rank}";
+  --band-0: "low";
+  --band-1: "medium";
+  --band-2: "high";
+  --band-3: "very high";
+  --band-4: "rank A";
+  --band-5: "rank S";
+  --list-comma: ", ";
+  --list-or: " or ";
+  --card-tokens: "Tokens held: {list}";
+  --card-token: "{band} +{points}";
+  --card-contracts: "CONTRACTS";
+  --card-completed: "Completed";
+  --card-open: "In progress";
+  --card-failed: "Failed";
+  --card-lost: "Rank points lost";
+  --card-fees: "Fees paid: {list}";
+  --card-fees-none: "Fees paid: none yet";
+  --card-bonus: "Rank bonus: {list}";
+  --card-bonus-off: "Rank bonus: off";
+  --card-bonus-none: "Rank bonus: none";
+  --card-guild: "Your guild: {name}, {members} members, place {position}";
+  --card-guild-left: "Your guild: {name}, {members} members - too few: undone in {days} days";
+  --bonus-health: "+{n} health";
+  --bonus-magicka: "+{n} magicka";
+  --bonus-stamina: "+{n} stamina";
+  --bonus-gold: "+{n}% contract gold";
+  --bonus-fee: "-{n}% guild fees";
+  --card-recent: "LAST PERKS TAKEN";
+  --card-recent-none: "The taken stars are filled on the chart.";
+  --card-history: "HISTORY";
+  --card-history-line: "{date}: {text}";
+  --card-disciplines: "DISCIPLINES";
+  --card-points: "POINTS\A TO SPEND";
+  --skill-onehanded: "One Handed";
+  --skill-twohanded: "Two Handed";
+  --skill-marksman: "Marksman";
+  --skill-block: "Block";
+  --skill-smithing: "Smithing";
+  --skill-heavyarmor: "Heavy Armor";
+  --skill-lightarmor: "Light Armor";
+  --skill-pickpocket: "Pickpocket";
+  --skill-lockpicking: "Lockpicking";
+  --skill-sneak: "Sneak";
+  --skill-alchemy: "Alchemy";
+  --skill-speechcraft: "Speechcraft";
+  --skill-alteration: "Alteration";
+  --skill-conjuration: "Conjuration";
+  --skill-destruction: "Destruction";
+  --skill-illusion: "Illusion";
+  --skill-restoration: "Restoration";
+  --skill-enchanting: "Enchanting";
+  --tab-skill: "skill {n}";
+  --tab-skill-take: "skill {n} - {take}";
+  --tab-take: "{n} to take";
+  --tab-reading: "reading";
+  --chart-reading: "Reading the tree...";
+  --chart-reading-all: "Reading the perk trees...";
+  --chart-none: "No perk tree is loaded.";
+  --chart-lodestone: "Perk trees need Lodestone 1.6.0 or newer.";
+  --chart-hint-take: "The red rings can be taken now. Pick a star.";
+  --chart-hint: "Pick a star to read the perk.";
+  --perk-kicker: "PERK";
+  --perk-kicker-skill: "{skill} - SKILL {n}";
+  --perk-pick: "Pick a star";
+  --perk-pick-hint: "Each star is a perk. Pick one to read what it needs and what it costs.";
+  --perk-unnamed: "(unnamed perk)";
+  --perk-state-0: "not yet open to you";
+  --perk-state-1: "can be taken now";
+  --perk-state-2: "taken";
+  --perk-state-3: "taken - the next rank can be taken";
+  --perk-state-4: "taken - more ranks, not yet";
+  --perk-stamp: "TAKEN";
+  --perk-needs: "NEEDS";
+  --perk-needs-none: "nothing - the first star.";
+  --perk-needs-taken: "{perk} (taken)";
+  --perk-needs-open: "{perk} (not taken)";
+  --perk-opens: "OPENS";
+  --perk-opens-none: "nothing after it.";
+  --perk-cost: "COST";
+  --perk-cost-none: "nothing left to take.";
+  --perk-cost-one: "1 point (you have {n})";
+  --take-wait: "Taking it...";
+  --take-refused: "The game refused: nothing changed.";
+  --take-again: "Click the star again to take it - 1 point.";
+  --take-again-rank: "Click the star again to take the next rank - 1 point.";
+  --take-rank: "Another rank can be taken: click the star to pick it, then once more.";
+  --take-all: "Every rank is taken.";
+  --take-nopoint: "No perk point to spend. A new level brings one.";
+  --take-skill: "The game says not yet - usually the skill level is too low.";
+  --take-parent: "Take a perk it needs first.";
+  --portrait-title: "PORTRAIT";
+  --portrait-subtitle: "Your portrait, and the background behind it on the adventurer card";
+  --portrait-helmet: "HELMET";
+  --portrait-helmet-off: "OFF";
+  --portrait-helmet-on: "ON";
+  --portrait-retake: "TAKE ANOTHER";
+  --portrait-cancel: "CANCEL";
+  --portrait-confirm: "CONFIRM";
+  --portrait-bg-0: "CARD";
+  --portrait-bg-1: "NORDIC RUINS";
+  --portrait-bg-2: "SOUL CAIRN";
+  --portrait-bg-3: "WORD WALL";
+  --portrait-none: "No portrait yet.";
+  --portrait-earlier: "The new portrait from before is still here, kept only when you confirm.";
+  --portrait-kept: "Your portrait is kept as it was.";
+  --portrait-flat: "The backgrounds need a cut-out portrait, and this setup takes a plain one. The portrait on plain paper works.";
+  --portrait-new: "New portrait: kept only when you confirm.";
+  --portrait-pick: "Pick a background, or take another portrait.";
+  --reason-busy: "A portrait was still being taken. Wait a moment and take it again.";
+  --reason-menu: "A menu was open. Close it and take the portrait again.";
+  --reason-firstperson: "The portrait needs the plain third-person view: not on a mount, at furniture or in the free camera.";
+  --reason-camera: "The camera did not stay where the portrait needs it. Take it again; if it repeats, the camera of another mod is moving it.";
+  --reason-face: "Your character is turned away from the camera. Face the camera and take it again.";
+  --reason-faded: "The camera is too close to a wall behind you. Step away from the wall and take it again.";
+  --reason-load: "A game was loading. Take the portrait again.";
+  --reason-other: "The portrait could not be taken. Take it again.";
+  --reason-switch: "Switch to the third-person view and take it again.";
+  --reason-third: "The portrait needs the plain third-person view.";
+  --reason-none: "The portrait was not taken. Face the camera and take it again.";
+  --rank-title: "GUILD RANKINGS";
+  --rank-subtitle: "The standing of the guilds and of the adventurers of Skyrim";
+  --rank-tab-guilds: "GUILDS";
+  --rank-tab-names: "ADVENTURERS";
+  --rank-col-pos: "#";
+  --rank-col-guild: "GUILD";
+  --rank-col-name: "NAME";
+  --rank-col-rank: "RANK";
+  --rank-col-hold: "HOLD";
+  --rank-col-points: "POINTS";
+  --rank-unregistered: "Unregistered";
+  --rank-unregistered-tag: "NO GUILD";
+  --rank-unregistered-leader: "led by {name}";
+  --rank-noguild: "none";
+  --rank-you: "{name} (you)";
+  --rank-empty-guilds: "No guild on the board yet.";
+  --rank-empty-names: "No adventurer on the board yet.";
+  --rank-foot-guilds: "The board is counted every few days, when you enter a guild hall.";
+  --rank-foot-in: "You are in place {position} with {score} ranking points.";
+  --rank-foot-out: "You have {score} ranking points. The last place of the board has {last}: {gap} more to enter it.";
+  --rank-close: "CLOSE";
+  --gname-title: "FOUND A GUILD";
+  --gname-subtitle: "Write the name of your guild, or pick one of the names of the guild book.";
+  --gname-field: "NAME";
+  --gname-found: "FOUND";
+  --gname-pick: "OR PICK A NAME";
+  --gname-bad: "That name can't be written in the book: letters, numbers and spaces, at most {max}.";
+  --gname-foot: "Founding costs {price} gold. {members} of {cap} members join now.";
+  --gname-close: "CLOSE";
+}

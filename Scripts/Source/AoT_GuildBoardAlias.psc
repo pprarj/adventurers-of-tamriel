@@ -37,6 +37,8 @@ FormList _ourS
 FormList[] _misList
 ; Fase 18 etapa 7b (D265): the second list of each band, for missions appended after etapa 9 (aot_mis_band_flst2)
 FormList[] _misList2
+; Fase 19 etapa 12 (D572): the guild-only list of each band (aot_mis_guild_flst), drawn only through the gate
+FormList[] _guildList
 Bool _busy = False
 
 ; per refresh (D042): what was offered and what failed to start, our side and Missives side
@@ -138,7 +140,7 @@ Function ClearBoard(ObjectReference akBoard)
 	RetireOwn(akBoard)
 	RetireMissives(akBoard)
 	StorageUtil.UnsetFloatValue(akBoard, "aot_board_day")
-	Debug.Trace("[AoT-F9] board cleared " + akBoard + ": not a member, items=" + akBoard.GetNumItems())
+	Debug.Trace("[AoT] board cleared " + akBoard + ": not a member, items=" + akBoard.GetNumItems())
 	If akBoard.GetNumItems() > 0
 		HoldForeign(akBoard)
 	EndIf
@@ -159,7 +161,7 @@ ObjectReference Function HolderOf(ObjectReference akBoard)
 	holder = akBoard.PlaceAtMe(base, 1, True, True)
 	If holder
 		StorageUtil.SetFormValue(akBoard, "aot_board_hold", holder)
-		Debug.Trace("[AoT-F14] board holder " + holder + " placed for " + akBoard)
+		Debug.Trace("[AoT] board holder " + holder + " placed for " + akBoard)
 	EndIf
 	Return holder
 EndFunction
@@ -169,12 +171,12 @@ Function HoldForeign(ObjectReference akBoard)
 	of another mod's quest, which still runs): it waits in the holder, quest items too, and comes back at the join.}
 	ObjectReference holder = HolderOf(akBoard)
 	If !holder
-		Debug.Trace("[AoT-F14] board " + akBoard + ": no holder, items=" + akBoard.GetNumItems())
+		Debug.Trace("[AoT] board " + akBoard + ": no holder, items=" + akBoard.GetNumItems())
 		Return
 	EndIf
 	Int n = akBoard.GetNumItems()
 	akBoard.RemoveAllItems(holder, True, True)
-	Debug.Trace("[AoT-F14] board held " + n + " foreign items of " + akBoard + " in " + holder + ", left=" + akBoard.GetNumItems())
+	Debug.Trace("[AoT] board held " + n + " foreign items of " + akBoard + " in " + holder + ", left=" + akBoard.GetNumItems())
 EndFunction
 
 Function ReleaseHeld(ObjectReference akBoard)
@@ -185,7 +187,7 @@ Function ReleaseHeld(ObjectReference akBoard)
 	EndIf
 	Int n = holder.GetNumItems()
 	holder.RemoveAllItems(akBoard, True, True)
-	Debug.Trace("[AoT-F14] board released " + n + " held items to " + akBoard + ", items=" + akBoard.GetNumItems())
+	Debug.Trace("[AoT] board released " + n + " held items to " + akBoard + ", items=" + akBoard.GetNumItems())
 EndFunction
 
 Function Refresh(ObjectReference akBoard)
@@ -197,7 +199,7 @@ Function Refresh(ObjectReference akBoard)
 	StorageUtil.SetFloatValue(akBoard, "aot_board_day", Utility.GetCurrentGameTime())
 	StorageUtil.SetIntValue(akBoard, "aot_board_epoch", StorageUtil.GetIntValue(None, "aot_board_epoch", 0))
 	Int hall = AoT_Exam.HallIndexOfPlayer()
-	Debug.Trace("[AoT-F9] board refresh " + akBoard + " hall=" + hall + " rank=" + AoT_Core.GetRank() + " missives=" + ResolveMissives(hall) + " side=" + MissivesSide)
+	Debug.Trace("[AoT] board refresh " + akBoard + " hall=" + hall + " rank=" + AoT_Core.GetRank() + " missives=" + ResolveMissives(hall) + " side=" + MissivesSide)
 	_hall = hall
 	_external = ExternalBoard()
 	If !MissivesSide
@@ -227,8 +229,9 @@ Function Refresh(ObjectReference akBoard)
 		OfferSituation(akBoard, hall)
 		OfferContracts(akBoard, hall)
 		OfferEmergency(akBoard, hall)
+		OfferGuild(akBoard, hall)
 	EndIf
-	Debug.Trace("[AoT-F9] board done " + akBoard + " offered=" + _nOffered + " failed=" + _nFailed + " items=" + akBoard.GetNumItems())
+	Debug.Trace("[AoT] board done " + akBoard + " offered=" + _nOffered + " failed=" + _nFailed + " items=" + akBoard.GetNumItems())
 EndFunction
 
 String Function BoardsPath() Global
@@ -307,7 +310,7 @@ Bool Function ResolveMissives(Int aiHall = -1)
 		base = 0
 	EndIf
 	If JsonUtil.IntListCount(path, listKey) < base + 4
-		Debug.Trace("[AoT-F10] no Missives lists in " + path + " (" + listKey + ")")
+		Debug.Trace("[AoT] no Missives lists in " + path + " (" + listKey + ")")
 		MissLow = None
 		MissMed = None
 		MissHigh = None
@@ -318,7 +321,7 @@ Bool Function ResolveMissives(Int aiHall = -1)
 	MissMed = Game.GetFormFromFile(JsonUtil.IntListGet(path, listKey, base + 1), "Missives.esp") as FormList
 	MissHigh = Game.GetFormFromFile(JsonUtil.IntListGet(path, listKey, base + 2), "Missives.esp") as FormList
 	MissVeryHigh = Game.GetFormFromFile(JsonUtil.IntListGet(path, listKey, base + 3), "Missives.esp") as FormList
-	Debug.Trace("[AoT-F10] missives lists hall=" + aiHall + " " + listKey + " " + MissLow + " " + MissMed + " " + MissHigh + " " + MissVeryHigh)
+	Debug.Trace("[AoT] missives lists hall=" + aiHall + " " + listKey + " " + MissLow + " " + MissMed + " " + MissHigh + " " + MissVeryHigh)
 	Return MissLow != None
 EndFunction
 
@@ -413,14 +416,29 @@ FormList Function ReadMisList(String asKey, Int aiBand)
 	Return None
 EndFunction
 
+FormList Function GuildList(Int aiBand)
+	{Fase 19 etapa 12 (D572): the guild-only list of a band (AoT_PlayerGuild.GuildOnlyList). None for a band with none.}
+	If aiBand < 0 || aiBand > 5
+		Return None
+	EndIf
+	If _guildList.Length < 6
+		_guildList = new FormList[6]
+	EndIf
+	If !_guildList[aiBand]
+		_guildList[aiBand] = AoT_PlayerGuild.GuildOnlyList(aiBand)
+	EndIf
+	Return _guildList[aiBand]
+EndFunction
+
 Int Function OwnListCount()
 	{How many indexes OwnListAt answers.}
-	Return 20
+	Return 26
 EndFunction
 
 FormList Function OwnListAt(Int k)
 	{Every list of ours by one index, for the scans of the board: 0 to 5 the bands, 6 situation, 7 emergency, 8 to 13 the
-	mission lists of bands 0 to 5 (Fase 18 etapa 6, D252), 14 to 19 their second lists (Fase 18 etapa 7b, D265).}
+	mission lists of bands 0 to 5 (Fase 18 etapa 6, D252), 14 to 19 their second lists (Fase 18 etapa 7b, D265), 20 to
+	25 the guild-only lists (Fase 19 etapa 12, D572): retired, seeded and read like the others.}
 	If k < 6
 		Return OurList(k)
 	ElseIf k == 6
@@ -429,8 +447,10 @@ FormList Function OwnListAt(Int k)
 		Return OurEmergency
 	ElseIf k < 14
 		Return MisList(k - 8)
+	ElseIf k < 20
+		Return MisList2(k - 14)
 	EndIf
-	Return MisList2(k - 14)
+	Return GuildList(k - 20)
 EndFunction
 
 Bool Function BandFree(Int aiBand)
@@ -575,7 +595,7 @@ Function RetireMissive(Quest akQuest, ObjectReference akBoard)
 		_retired[_nRetired] = akQuest
 		_nRetired += 1
 	EndIf
-	Debug.Trace("[AoT-F9] retired missive " + akQuest + " from " + akBoard)
+	Debug.Trace("[AoT] retired missive " + akQuest + " from " + akBoard)
 EndFunction
 
 Function RetireMissives(ObjectReference akBoard)
@@ -615,9 +635,16 @@ Bool Function TwinBusy(AoT_Contract akC)
 		Return True
 	EndIf
 	Quest self_q = akC as Quest
+	; Fase 19 etapa 12 (D575): the guild-only lists too (indexes 6 to 11 here), whose contracts name the f9 quests of
+	; their places as counterparts
 	Int b = 4
-	While b <= 5
-		FormList L = OurList(b)
+	While b <= 11
+		FormList L = None
+		If b <= 5
+			L = OurList(b)
+		Else
+			L = GuildList(b - 6)
+		EndIf
 		If L
 			Int n = L.GetSize()
 			Int i = 0
@@ -642,12 +669,12 @@ Bool Function StartOwn(Quest akQuest, ObjectReference akBoard, String asWhy, Boo
 		Return False
 	EndIf
 	If TwinBusy(c)
-		Debug.Trace("[AoT-F10] not offered " + akQuest + ": its counterpart runs")
+		Debug.Trace("[AoT] not offered " + akQuest + ": its counterpart runs")
 		MarkFailed(akQuest)
 		Return False
 	EndIf
 	If AoT_Core.FindOpenContract(akQuest) > 0
-		Debug.Trace("[AoT-F9] not offered " + akQuest + ": an open contract holds it")
+		Debug.Trace("[AoT] not offered " + akQuest + ": an open contract holds it")
 		MarkFailed(akQuest)
 		Return False
 	EndIf
@@ -656,14 +683,14 @@ Bool Function StartOwn(Quest akQuest, ObjectReference akBoard, String asWhy, Boo
 	If !startedOk
 		; D145: the engine empties the aliases of a refused Start(), so the place is not read from the Dungeon alias; the
 		; places it could have taken are rebuilt and tried (D137 read the alias and never forbade anything, f17e3c1r2)
-		Debug.Trace("[AoT-F9] start failed " + akQuest + " (" + asWhy + ")")
+		Debug.Trace("[AoT] start failed " + akQuest + " (" + asWhy + ")")
 		AoT_ContractsCtl.ForbidBossless(akQuest)
 		MarkFailed(akQuest)
 		Return False
 	EndIf
 	ObjectReference note = c.NoteRef()
 	If !c.IsOfferable() || akBoard.GetItemCount(note.GetBaseObject()) < 1
-		Debug.Trace("[AoT-F9] not offerable " + akQuest + " dungeon=" + c.DungeonLocation() + " target=" + c.TargetActor() + " note=" + note)
+		Debug.Trace("[AoT] not offerable " + akQuest + " dungeon=" + c.DungeonLocation() + " target=" + c.TargetActor() + " note=" + note)
 		; D137: a running quest with a place but no Boss: the Boss is disabled (a dead one is still a ref) - forbid the place
 		If c.LacksTarget()
 			AoT_ContractsCtl.ForbidLocation(c.DungeonLocation(), "Boss not filled, offer retired")
@@ -674,7 +701,7 @@ Bool Function StartOwn(Quest akQuest, ObjectReference akBoard, String asWhy, Boo
 	EndIf
 	; Fase 18 etapa 8b (D279): never the place of an NPC request; the place is not forbidden, the request ends
 	If AoT_MissionPlace.HeldByOther(akQuest, c.DungeonLocation(), "aot_held_req")
-		Debug.Trace("[AoT-F18] not offered " + akQuest + ": a request holds " + c.DungeonLocation())
+		Debug.Trace("[AoT] not offered " + akQuest + ": a request holds " + c.DungeonLocation())
 		c.Retire()
 		MarkFailed(akQuest)
 		Return False
@@ -687,7 +714,7 @@ Bool Function StartOwn(Quest akQuest, ObjectReference akBoard, String asWhy, Boo
 		away = c.HoldIndex
 	EndIf
 	LabelNote(akQuest, note, c.Band, abAbove, away)
-	Debug.Trace("[AoT-F9] offer " + akQuest + " " + asWhy + " band=" + c.Band + " hold=" + c.HoldIndex + " dungeon=" + c.DungeonLocation() + " target=" + c.TargetActor())
+	Debug.Trace("[AoT] offer " + akQuest + " " + asWhy + " band=" + c.Band + " hold=" + c.HoldIndex + " dungeon=" + c.DungeonLocation() + " target=" + c.TargetActor())
 	Return True
 EndFunction
 
@@ -734,7 +761,7 @@ Function OfferContracts(ObjectReference akBoard, Int aiHall)
 			EndIf
 			started += 1
 		Else
-			Debug.Trace("[AoT-F10] band " + band + " empty in this refresh, out of the draw")
+			Debug.Trace("[AoT] band " + band + " empty in this refresh, out of the draw")
 			_bandDry[band] = True
 			; D226: the drawn band had no candidate; the next draw falls to the other open bands of the rank, or the slot stays
 			; empty when none is left
@@ -765,11 +792,71 @@ Quest Function PickFromBand(Int aiBand, ObjectReference akBoard, Int aiHall, Boo
 		AoT_Contract c = cand[roll] as AoT_Contract
 		Bool ready = True
 		If steal
-			Debug.Trace("[AoT-F9] moving offer " + c + " from " + StorageUtil.GetFormValue(c as Quest, "aot_offer_board", None) + " to " + akBoard)
+			Debug.Trace("[AoT] moving offer " + c + " from " + StorageUtil.GetFormValue(c as Quest, "aot_offer_board", None) + " to " + akBoard)
 			c.Retire()
 			ready = c.WaitStopped()
 		EndIf
 		If ready && StartOwn(cand[roll], akBoard, "pool=ours", abAbove)
+			Return cand[roll]
+		EndIf
+		MarkFailed(cand[roll])
+	EndWhile
+	Return None
+EndFunction
+
+; ---------------------------------------------------------------- guild-only offers (Fase 19 etapa 12)
+
+Function OfferGuild(ObjectReference akBoard, Int aiHall)
+	{D572, D573: the guild-only missions, after the common offers and outside their count, only through the one gate
+	(AoT_PlayerGuild.GuildOnlyGate, read by the master too): with no guild of the player nothing changes on the board. At
+	most aot_guild_board_offers in one refresh and never past the cap. A band of the draw at the rank (Low, paid or free,
+	weight above 0) gives its guild-only list, from a random band on; the hold tiers are the ones of Collect.}
+	If !AoT_PlayerGuild.GuildOnlyGate("board")
+		Return
+	EndIf
+	Int room = AoT_PlayerGuild.GuildOnlyCap() - AoT_PlayerGuild.GuildOnlyLive()
+	Int most = JsonUtil.GetIntValue(AoT_ContractsCtl.MissionsPath(), "aot_guild_board_offers", 1)
+	If room > most
+		room = most
+	EndIf
+	Int rank = AoT_Core.GetRank()
+	Int nb = AoT_Core.MaxBand() + 1
+	Int start = Utility.RandomInt(0, nb - 1)
+	Int got = 0
+	Int k = 0
+	While k < nb && got < room
+		Int b = (start + k) % nb
+		FormList L = GuildList(b)
+		If L && (b == 0 || AoT_Core.IsBandPaid(b) || BandFree(b)) && AoT_Core.BandWeight(rank, b) > 0
+			If PickGuild(L, akBoard, aiHall)
+				got += 1
+			EndIf
+		EndIf
+		k += 1
+	EndWhile
+	Debug.Trace("[AoT] GuildOnly: board " + akBoard + " hall=" + aiHall + " rank=" + rank + " room=" + room + " offered=" + got)
+EndFunction
+
+Quest Function PickGuild(FormList akList, ObjectReference akBoard, Int aiHall)
+	{One guild-only quest of the list, as PickFromBand draws one of a band.}
+	Quest[] cand = new Quest[64]
+	Int guard = 0
+	While guard < 16
+		guard += 1
+		Int n = Collect(akList, aiHall, cand, _external == "", akBoard)
+		Bool steal = _steal
+		If n == 0
+			Return None
+		EndIf
+		Int roll = Utility.RandomInt(0, n - 1)
+		AoT_Contract c = cand[roll] as AoT_Contract
+		Bool ready = True
+		If steal
+			Debug.Trace("[AoT] moving offer " + c + " from " + StorageUtil.GetFormValue(c as Quest, "aot_offer_board", None) + " to " + akBoard)
+			c.Retire()
+			ready = c.WaitStopped()
+		EndIf
+		If ready && StartOwn(cand[roll], akBoard, "pool=guild")
 			Return cand[roll]
 		EndIf
 		MarkFailed(cand[roll])
@@ -807,13 +894,13 @@ Function OfferMissives(ObjectReference akBoard, Int aiHall)
 			If quota != 0
 				Int got = OfferMissivesBand(b, akBoard, quota, note, MISS_CAP - total)
 				total += got
-				Debug.Trace("[AoT-F14] missives band " + b + " hall=" + aiHall + " offered=" + got + " quota=" + quota)
+				Debug.Trace("[AoT] missives band " + b + " hall=" + aiHall + " offered=" + got + " quota=" + quota)
 			EndIf
 		EndIf
 		b += 1
 	EndWhile
 	If total >= MISS_CAP
-		Debug.Trace("[AoT-F14] missives cap " + MISS_CAP + " reached on " + akBoard + ": the rest of the lists waits for the next refresh")
+		Debug.Trace("[AoT] missives cap " + MISS_CAP + " reached on " + akBoard + ": the rest of the lists waits for the next refresh")
 	EndIf
 EndFunction
 
@@ -846,7 +933,7 @@ Int Function OfferMissivesBand(Int aiBand, ObjectReference akBoard, Int aiQuota,
 			If adapter
 				adapter.RegisterOffer(q, aiBand)
 			EndIf
-			Debug.Trace("[AoT-F9] offer " + q + " pool=missives band=" + aiBand + asNote + kept)
+			Debug.Trace("[AoT] offer " + q + " pool=missives band=" + aiBand + asNote + kept)
 			got += 1
 		EndIf
 		i += 1
@@ -879,13 +966,13 @@ Int Function TryStartMissive(Quest akQuest, ObjectReference akBoard)
 	If AoT_Core.FindOpenContract(akQuest) > 0
 		AoT_MissivesAdapter ma = AoT_Attendant.MissivesAdapter()
 		If !ma || !ma.SettleQuest(akQuest)
-			Debug.Trace("[AoT-F14] missives not offered " + akQuest + ": an open contract holds it")
+			Debug.Trace("[AoT] missives not offered " + akQuest + ": an open contract holds it")
 			MarkFailed(akQuest)
 			Return 0
 		EndIf
 	EndIf
 	If !akQuest.Start()
-		Debug.Trace("[AoT-F14] missives start failed " + akQuest + " formid=" + akQuest.GetFormID())
+		Debug.Trace("[AoT] missives start failed " + akQuest + " formid=" + akQuest.GetFormID())
 		MarkFailed(akQuest)
 		Return 0
 	EndIf
@@ -895,7 +982,7 @@ Int Function TryStartMissive(Quest akQuest, ObjectReference akBoard)
 		MarkOffered(akQuest)
 		Return 1
 	EndIf
-	Debug.Trace("[AoT-F9] missives not offerable " + akQuest + " formid=" + akQuest.GetFormID() + " running=" + akQuest.IsRunning() + " note=" + note)
+	Debug.Trace("[AoT] missives not offerable " + akQuest + " formid=" + akQuest.GetFormID() + " running=" + akQuest.IsRunning() + " note=" + note)
 	If akQuest.IsRunning()
 		akQuest.SetStage(110)
 	EndIf
@@ -911,36 +998,34 @@ Function LabelNote(Quest akQuest, ObjectReference akNote, Int aiBand, Bool abAbo
 	Fase 18 etapa 18 (D397): aiAwayHold, the hold of a contract offered on the board of another hold, adds " [Near <hold>]"
 	(the hold's name in the table of halls) after the other labels, and the cut takes it off too.}
 	If !akNote || aiBand < 0 || aiBand > AoT_Core.MaxBand()
-		Debug.Trace("[AoT-F14] note label skipped q=" + akQuest + " band=" + aiBand + " note=" + akNote)
+		Debug.Trace("[AoT] note label skipped q=" + akQuest + " band=" + aiBand + " note=" + akNote)
 		Return
 	EndIf
+	; D602: the labels come from the translation file, and the cut finds them in English and in this language
 	String nm = akNote.GetDisplayName()
-	Int cut = StringUtil.Find(nm, " [Band ")
-	Int at = StringUtil.Find(nm, " [Above Rank]")
-	If at >= 0 && (cut < 0 || at < cut)
-		cut = at
-	EndIf
-	at = StringUtil.Find(nm, " [Near ")
-	If at >= 0 && (cut < 0 || at < cut)
-		cut = at
-	EndIf
+	Int cut = AoT_Core.NoteCut(nm)
 	If cut > 0
 		nm = StringUtil.Substring(nm, 0, cut)
 	EndIf
-	String newName = nm + " [Band " + StringUtil.Substring("FEDCBA", aiBand, 1) + "]"
+	String newName = nm + AoT_Core.NoteBand(aiBand)
 	If abAbove
-		newName += " [Above Rank]"
+		newName += AoT_Core.NoteAboveRank()
 	EndIf
 	If aiAwayHold >= 0
 		String hold = JsonUtil.StringListGet(AoT_Attendant.HallsPath(), "aot_hall_holds", aiAwayHold)
 		If hold != ""
-			newName += " [Near " + hold + "]"
+			newName += AoT_Core.NoteNear(hold)
 		EndIf
 	EndIf
-	If !akNote.SetDisplayName(newName, True)
-		Debug.Trace("[AoT-F14] note label SetDisplayName failed q=" + akQuest + " note=" + akNote)
+	; Fase 19 etapa 12 (D576): a guild-only mission carries the guild mark last; the cut takes it off too
+	AoT_Contract kc = akQuest as AoT_Contract
+	If kc && kc.Kind == 2
+		newName += AoT_Core.NoteCompany()
 	EndIf
-	Debug.Trace("[AoT-F14] note label q=" + akQuest + " band=" + aiBand + " name=" + akNote.GetDisplayName())
+	If !akNote.SetDisplayName(newName, True)
+		Debug.Trace("[AoT] note label SetDisplayName failed q=" + akQuest + " note=" + akNote)
+	EndIf
+	Debug.Trace("[AoT] note label q=" + akQuest + " band=" + aiBand + " name=" + akNote.GetDisplayName())
 EndFunction
 
 Int Function DrawBand(Int aiRank)
@@ -1057,7 +1142,7 @@ Quest Function TestTakeNote(Int aiKind)
 		EndWhile
 	EndIf
 	If !q || !note
-		Debug.Trace("[AoT-F14] test take note kind=" + aiKind + " board=" + board + ": no offer (q=" + q + " note=" + note + ")")
+		Debug.Trace("[AoT] test take note kind=" + aiKind + " board=" + board + ": no offer (q=" + q + " note=" + note + ")")
 		Return None
 	EndIf
 	Form nb = note.GetBaseObject()
@@ -1066,7 +1151,7 @@ Quest Function TestTakeNote(Int aiKind)
 	Int onBoard = board.GetItemCount(nb)
 	board.RemoveItem(note, 1, True, player)
 	Utility.Wait(0.5)
-	Debug.Trace("[AoT-F14] test take note kind=" + aiKind + " q=" + q + " formid=" + q.GetFormID() + " note=" + note + " deleted=" + del + " on_board=" + onBoard + " player " + before + " -> " + player.GetItemCount(nb) + " stage=" + q.GetStage())
+	Debug.Trace("[AoT] test take note kind=" + aiKind + " q=" + q + " formid=" + q.GetFormID() + " note=" + note + " deleted=" + del + " on_board=" + onBoard + " player " + before + " -> " + player.GetItemCount(nb) + " stage=" + q.GetStage())
 	Return q
 EndFunction
 
@@ -1118,16 +1203,16 @@ Function OfferSituation(ObjectReference akBoard, Int aiHall)
 				Return
 			EndIf
 			If !(c.Band == 0 || AoT_Core.IsBandPaid(c.Band) || BandFree(c.Band)) || AoT_Core.BandWeight(rank, c.Band) <= 0
-				Debug.Trace("[AoT-F9] situation " + c + " skipped: band " + c.Band + " closed at rank " + rank)
+				Debug.Trace("[AoT] situation " + c + " skipped: band " + c.Band + " closed at rank " + rank)
 				Return
 			EndIf
 			AoT_Contract twin = c.Counterpart as AoT_Contract
 			If twin && twin.IsRunning()
 				If twin.GetStage() >= 20
-					Debug.Trace("[AoT-F9] situation " + c + " skipped: counterpart " + twin + " taken")
+					Debug.Trace("[AoT] situation " + c + " skipped: counterpart " + twin + " taken")
 					Return
 				EndIf
-				Debug.Trace("[AoT-F9] situation " + c + " retires counterpart " + twin)
+				Debug.Trace("[AoT] situation " + c + " retires counterpart " + twin)
 				twin.Retire()
 				twin.WaitStopped()
 			EndIf

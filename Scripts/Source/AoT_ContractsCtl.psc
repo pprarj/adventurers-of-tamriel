@@ -46,7 +46,7 @@ Function EnsureForbidden()
 			Form f = Game.GetFormFromFile(JsonUtil.IntListGet(path, "aot_forbidden_dlc_ids", i), plug)
 			If f && !Forbidden.HasForm(f)
 				Forbidden.AddForm(f)
-				Debug.Trace("[AoT-F9] forbidden += " + f + " (" + plug + ")")
+				Debug.Trace("[AoT] forbidden += " + f + " (" + plug + ")")
 			EndIf
 		EndIf
 		i += 1
@@ -65,7 +65,7 @@ Bool Function ForbidLocation(Location akLoc, String asWhy) Global
 		Return False
 	EndIf
 	ctl.Forbidden.AddForm(akLoc)
-	Debug.Trace("[AoT-F17] forbidden += " + akLoc + " (" + asWhy + ")")
+	Debug.Trace("[AoT] forbidden += " + akLoc + " (" + asWhy + ")")
 	Return True
 EndFunction
 
@@ -130,27 +130,27 @@ Int Function ForbidBossless(Quest akQuest) Global
 	EndIf
 	ReferenceAlias boardAlias = ctl.GetAlias(0) as ReferenceAlias
 	If !boardAlias || !boardAlias.GetReference()
-		Debug.Trace("[AoT-F17] boss check " + akQuest + ": the board alias is empty, the refusal is not a place's")
+		Debug.Trace("[AoT] boss check " + akQuest + ": the board alias is empty, the refusal is not a place's")
 		Return 0
 	EndIf
 	String path = ContractsPath()
 	Int row = JsonUtil.IntListFind(path, "aot_dun_quest", LocalId(akQuest))
 	If row < 0
-		Debug.Trace("[AoT-F17] boss check " + akQuest + ": no Boss row in contracts.json, nothing forbidden")
+		Debug.Trace("[AoT] boss check " + akQuest + ": no Boss row in contracts.json, nothing forbidden")
 		Return 0
 	EndIf
 	Keyword kw = Game.GetFormFromFile(JsonUtil.IntListGet(path, "aot_dun_kw", row), "Skyrim.esm") as Keyword
 	Location hold = Game.GetFormFromFile(JsonUtil.IntListGet(path, "aot_dun_hold", row), "Skyrim.esm") as Location
 	LocationRefType bossType = Game.GetFormFromFile(0x0130F7, "Skyrim.esm") as LocationRefType
 	If !kw || !hold || !bossType
-		Debug.Trace("[AoT-F17] boss check " + akQuest + ": bad row " + row + " kw=" + kw + " hold=" + hold)
+		Debug.Trace("[AoT] boss check " + akQuest + ": bad row " + row + " kw=" + kw + " hold=" + hold)
 		Return 0
 	EndIf
 	Keyword[] kws = new Keyword[1]
 	kws[0] = kw
 	Form[] all = PO3_SKSEFunctions.GetAllForms(104, kws)
 	If !all
-		Debug.Trace("[AoT-F17] boss check " + akQuest + ": no place with " + kw + ", nothing forbidden")
+		Debug.Trace("[AoT] boss check " + akQuest + ": no place with " + kw + ", nothing forbidden")
 		Return 0
 	EndIf
 	Location[] cand = new Location[16]
@@ -169,7 +169,7 @@ Int Function ForbidBossless(Quest akQuest) Global
 		EndIf
 		i += 1
 	EndWhile
-	Debug.Trace("[AoT-F17] boss check " + akQuest + " read=" + all.Length + " places=" + n + " over=" + over)
+	Debug.Trace("[AoT] boss check " + akQuest + " read=" + all.Length + " places=" + n + " over=" + over)
 	If n == 0 || over > 0
 		Return 0
 	EndIf
@@ -190,15 +190,15 @@ Int Function ForbidBossless(Quest akQuest) Global
 				j += 1
 			EndWhile
 			If akQuest.Start()
-				Debug.Trace("[AoT-F17] boss check alone " + cand[k] + ": started, dungeon=" + c.DungeonLocation() + " target=" + c.TargetActor())
+				Debug.Trace("[AoT] boss check alone " + cand[k] + ": started, dungeon=" + c.DungeonLocation() + " target=" + c.TargetActor())
 				c.Retire()
 				If !c.WaitStopped()
 					ReleaseIsolation(ctl)
-					Debug.Trace("[AoT-F17] boss check " + akQuest + ": did not stop after a try, nothing forbidden")
+					Debug.Trace("[AoT] boss check " + akQuest + ": did not stop after a try, nothing forbidden")
 					Return 0
 				EndIf
 			Else
-				Debug.Trace("[AoT-F17] boss check alone " + cand[k] + ": refused")
+				Debug.Trace("[AoT] boss check alone " + cand[k] + ": refused")
 				bad[k] = True
 				nBad += 1
 			EndIf
@@ -206,7 +206,7 @@ Int Function ForbidBossless(Quest akQuest) Global
 			k += 1
 		EndWhile
 		If nBad == n
-			Debug.Trace("[AoT-F17] boss check " + akQuest + ": every place refused alone, the cause is not a place; nothing forbidden")
+			Debug.Trace("[AoT] boss check " + akQuest + ": every place refused alone, the cause is not a place; nothing forbidden")
 			Return 0
 		EndIf
 	EndIf
@@ -230,7 +230,7 @@ Function SetBoard(ObjectReference akBoard)
 	EndIf
 	If a.GetReference() != akBoard
 		a.ForceRefTo(akBoard)
-		Debug.Trace("[AoT-F9] board alias -> " + akBoard)
+		Debug.Trace("[AoT] board alias -> " + akBoard)
 	EndIf
 	akBoard.BlockActivation(True)
 EndFunction
@@ -245,13 +245,13 @@ Function SetMissBoard(ObjectReference akBoard)
 	If !akBoard
 		If a.GetReference()
 			a.Clear()
-			Debug.Trace("[AoT-F16] missives board alias cleared")
+			Debug.Trace("[AoT] missives board alias cleared")
 		EndIf
 		Return
 	EndIf
 	If a.GetReference() != akBoard
 		a.ForceRefTo(akBoard)
-		Debug.Trace("[AoT-F16] missives board alias -> " + akBoard)
+		Debug.Trace("[AoT] missives board alias -> " + akBoard)
 	EndIf
 	akBoard.BlockActivation(True)
 EndFunction

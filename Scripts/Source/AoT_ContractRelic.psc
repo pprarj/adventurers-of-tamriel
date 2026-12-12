@@ -36,7 +36,7 @@ EndFunction
 Function RelicMoved(ObjectReference akNewContainer)
 	{Called by the Relic alias on each container change.}
 	_withPlayer = akNewContainer && akNewContainer == Game.GetPlayer()
-	Debug.Trace("[AoT-F10] relic moved to " + akNewContainer + " on " + self + " stage=" + GetStage())
+	Debug.Trace("[AoT] relic moved to " + akNewContainer + " on " + self + " stage=" + GetStage())
 	If _withPlayer && IsRunning() && GetStage() >= 20 && !IsStageDone(100)
 		TryComplete()
 	EndIf

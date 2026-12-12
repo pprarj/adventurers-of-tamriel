@@ -20,7 +20,7 @@ Event OnGameReload()
 	added to the forbidden list here too, so a pack installed while the game was off is covered at once. D238: on a load
 	the call comes from AoT_ReloadPlayerAlias, the quest itself has no alias (D237).}
 	; D239: unconditional probe line, out of the package of 1.4
-	Debug.Trace("[AoT-F18e4] reload start")
+	Debug.Trace("[AoT] reload start")
 	parent.OnGameReload()
 	; D121: before any hall loads, the attendant and the examiner leave the Real Names - Extended renaming
 	AoT_Hall.ExcludeFromRealNames()
@@ -41,11 +41,24 @@ Event OnGameReload()
 	AoT_Core.SyncRankBonus("load")
 	; D405: the points of a save from before the ladder x3 are multiplied by 3, once
 	AoT_Core.MigrateLadderX3()
+	; D917: the staff a save already holds change into the guild uniform, once
+	AoT_Hall.SwapUniforms()
+	; Fase 19 etapa S (D1046): the guild boards play the Missives board animation of Immersive Interactions
+	AoT_Hall.RegisterBoardsForII()
+	; Fase 19 etapa 26 (D924): masters, vendors and Oddvar back on their markers of the plugin, one line per load
+	AoT_HoldMarker.LoadPass()
 	; D144: the portrait key is registered on a save from before 1.3 too
 	AoT_Card card = CardQuest()
 	If card
 		card.NewLoad()
 	EndIf
+	; D604: a Core plugin older than the scripts is said once per session
+	AoT_Core.WarnStalePlugin("load")
+EndEvent
+
+Event OnConfigOpen()
+	{D604: an old main plugin has no reload quest, so the settings page checks too.}
+	AoT_Core.WarnStalePlugin("settings")
 EndEvent
 
 ; D077 (Fase 14 etapa 1): the six options of the guild. Values live in the save (AoT_Core reads them at the moment
@@ -54,6 +67,8 @@ Int _optKey = 0
 Int _optFee = 0
 Int _optPts = 0
 Int _optOffers = 0
+; D587 (Fase 19 etapa 13): the chance of the rival groups, 0 to 50 (25 = the table, 0 = off)
+Int _optRival = 0
 Int _optD32 = 0
 Int _optDebug = 0
 Int _optMod = 0
@@ -68,27 +83,28 @@ Int[] _optWeight
 
 Event OnPageReset(String asPage)
 	SetCursorFillMode(TOP_TO_BOTTOM)
-	AddHeaderOption("Guild")
-	_optKey = AddKeyMapOption("Card key", AoT_Core.CardKey())
-	_optMod = AddMenuOption("Card key modifier", ModMenuText(AoT_Core.CardModifier()))
-	_optPortrait = AddKeyMapOption("Portrait key", AoT_Core.PortraitKey())
-	_optFee = AddSliderOption("Fee multiplier", AoT_Core.FeeMultiplier(), "x{2}")
-	_optPts = AddSliderOption("Points multiplier", AoT_Core.PointsMultiplier(), "x{2}")
-	_optOffers = AddSliderOption("Contracts offered by the board", AoT_Core.BoardOffers() as Float, "{0}")
-	_optD32 = AddToggleOption("Suppress vanilla inn and steward bounties", AoT_Core.SuppressVanillaBounties())
+	AddHeaderOption("$AoT_MCM_Guild")
+	_optKey = AddKeyMapOption("$AoT_MCM_CardKey", AoT_Core.CardKey())
+	_optMod = AddMenuOption("$AoT_MCM_CardModifier", ModMenuText(AoT_Core.CardModifier()))
+	_optPortrait = AddKeyMapOption("$AoT_MCM_PortraitKey", AoT_Core.PortraitKey())
+	_optFee = AddSliderOption("$AoT_MCM_FeeMultiplier", AoT_Core.FeeMultiplier(), "x{2}")
+	_optPts = AddSliderOption("$AoT_MCM_PointsMultiplier", AoT_Core.PointsMultiplier(), "x{2}")
+	_optOffers = AddSliderOption("$AoT_MCM_BoardOffers", AoT_Core.BoardOffers() as Float, "{0}")
+	_optRival = AddSliderOption("$AoT_MCM_RivalChance", AoT_Rivals.OptPct() as Float, "{0}")
+	_optD32 = AddToggleOption("$AoT_MCM_SuppressBounties", AoT_Core.SuppressVanillaBounties())
 	; D124: label by translation key, as the modifier values (D106)
 	_optSound = AddToggleOption("$AoT_HallSound", AoT_Core.HallSoundOn())
-	_optBonus = AddToggleOption("Rank bonus", AoT_Core.RankBonusOn())
-	_optDebug = AddToggleOption("Debug log", AoT_Core.DebugLogOn())
+	_optBonus = AddToggleOption("$AoT_MCM_RankBonus", AoT_Core.RankBonusOn())
+	_optDebug = AddToggleOption("$AoT_MCM_DebugLog", AoT_Core.DebugLogOn())
 	; D403: gold by class and rank points by type, below the guild options
-	AddHeaderOption("Contract gold")
+	AddHeaderOption("$AoT_MCM_ContractGold")
 	_optGold = new Int[4]
 	Int gc = 0
 	While gc < AoT_Core.GoldClassCount()
 		_optGold[gc] = AddSliderOption(GoldLabel(gc), AoT_Core.GoldClassPercent(gc) as Float, "{0}%")
 		gc += 1
 	EndWhile
-	AddHeaderOption("Rank points by type")
+	AddHeaderOption("$AoT_MCM_RankPoints")
 	_optWeight = new Int[10]
 	Int pt = 0
 	While pt < AoT_Core.PointTypeCount()
@@ -100,17 +116,17 @@ Event OnPageReset(String asPage)
 	; D189: the perk trees in the right column, from the top of the page (SkyUI: odd positions are the right column)
 	SetCursorPosition(1)
 	If Lodestone.GetVersion() < 1037000
-		AddHeaderOption("Perk trees")
-		AddTextOption("Needs Lodestone 1.12.1 or newer", "", OPTION_FLAG_DISABLED)
+		AddHeaderOption("$AoT_MCM_PerkTrees")
+		AddTextOption("$AoT_MCM_NeedsLodestone", "", OPTION_FLAG_DISABLED)
 		Return
 	EndIf
 	BuildList()
-	AddHeaderOption("Perk trees on the adventurer card")
+	AddHeaderOption("$AoT_MCM_PerkTreesCard")
 	_opt = new Int[5]
 	_optReady = True
 	Int slot = 0
 	While slot < AoT_Core.CardSlots()
-		_opt[slot] = AddMenuOption("Column " + (slot + 1), Shown(AoT_Core.GetCardTree(slot)))
+		_opt[slot] = AddMenuOption(AoT_Core.T1("$AoT_MCM_Column{}", "Column {}", (slot + 1) as String), Shown(AoT_Core.GetCardTree(slot)))
 		slot += 1
 	EndWhile
 EndEvent
@@ -119,14 +135,14 @@ Function BuildList()
 	{The skills that have a loaded perk tree. Index 0 is "(none)".}
 	_list = new String[19]
 	_enum = new String[19]
-	_list[0] = "(none)"
+	_list[0] = Shown("")
 	_enum[0] = ""
 	_listCount = 1
 	Int i = 0
 	While i < AoT_Core.SkillCount()
 		String nm = AoT_Core.SkillEnumName(i)
 		If Lodestone.GetPerkTreePerks(nm).Length > 0
-			_list[_listCount] = nm
+			_list[_listCount] = Shown(nm)
 			_enum[_listCount] = nm
 			_listCount += 1
 		EndIf
@@ -135,8 +151,28 @@ Function BuildList()
 EndFunction
 
 String Function Shown(String asSkill)
+	{D603: the name of a skill as the menu shows it, through the translation file ($AoT_Skill_<enum name>); the enum
+	name stays the value kept in the save.}
 	If asSkill == ""
-		Return "(none)"
+		Return AoT_Core.T("$AoT_MCM_None", "(none)")
+	EndIf
+	Return AoT_Core.T("$AoT_Skill_" + asSkill, SkillEnglish(asSkill))
+EndFunction
+
+String Function SkillEnglish(String asSkill)
+	{The English name of a skill, by its engine enum name (AoT_Core.SkillEnumName).}
+	If asSkill == "OneHanded"
+		Return "One-Handed"
+	ElseIf asSkill == "TwoHanded"
+		Return "Two-Handed"
+	ElseIf asSkill == "Marksman"
+		Return "Archery"
+	ElseIf asSkill == "HeavyArmor"
+		Return "Heavy Armor"
+	ElseIf asSkill == "LightArmor"
+		Return "Light Armor"
+	ElseIf asSkill == "Speechcraft"
+		Return "Speech"
 	EndIf
 	Return asSkill
 EndFunction
@@ -186,36 +222,36 @@ EndFunction
 
 String Function GoldLabel(Int aiClass)
 	If aiClass == 0
-		Return "Gold: combat contracts"
+		Return "$AoT_MCM_Gold0"
 	ElseIf aiClass == 1
-		Return "Gold: client requests"
+		Return "$AoT_MCM_Gold1"
 	ElseIf aiClass == 2
-		Return "Gold: gathering and crafted goods"
+		Return "$AoT_MCM_Gold2"
 	EndIf
-	Return "Gold: courier"
+	Return "$AoT_MCM_Gold3"
 EndFunction
 
 String Function WeightLabel(Int aiType)
 	If aiType == 0
-		Return "Combat contracts"
+		Return "$AoT_MCM_Weight0"
 	ElseIf aiType == 1
-		Return "Client contracts"
+		Return "$AoT_MCM_Weight1"
 	ElseIf aiType == 2
-		Return "Gathering"
+		Return "$AoT_MCM_Weight2"
 	ElseIf aiType == 3
-		Return "Crafted goods"
+		Return "$AoT_MCM_Weight3"
 	ElseIf aiType == 4
-		Return "Courier"
+		Return "$AoT_MCM_Weight4"
 	ElseIf aiType == 5
-		Return "Missives: kill and bounty hunts"
+		Return "$AoT_MCM_Weight5"
 	ElseIf aiType == 6
-		Return "Missives: retrieve and track"
+		Return "$AoT_MCM_Weight6"
 	ElseIf aiType == 7
-		Return "Missives: courier and gather"
+		Return "$AoT_MCM_Weight7"
 	ElseIf aiType == 9
-		Return "Requests met in a hall"
+		Return "$AoT_MCM_Weight9"
 	EndIf
-	Return "Missives: any other kind"
+	Return "$AoT_MCM_WeightOther"
 EndFunction
 
 AoT_Card Function CardQuest()
@@ -233,14 +269,14 @@ Event OnOptionKeyMapChange(Int aiOption, Int aiKeyCode, String asConflictControl
 	EndIf
 	; D144: the card key and the portrait key are never the same key
 	If aiOption == _optKey && aiKeyCode == AoT_Core.PortraitKey()
-		ShowMessage("That key takes the portrait. Choose another one.", False)
+		ShowMessage("$AoT_MCM_MsgKeyPortrait", False)
 		Return
 	ElseIf aiOption == _optPortrait && aiKeyCode == AoT_Core.CardKey()
-		ShowMessage("That key opens the adventurer card. Choose another one.", False)
+		ShowMessage("$AoT_MCM_MsgKeyCard", False)
 		Return
 	EndIf
 	If asConflictControl != ""
-		If !ShowMessage("That key is already used by " + asConflictControl + ". Use it anyway?", True)
+		If !ShowMessage(AoT_Core.T1("$AoT_MCM_MsgKeyUsed{}", "That key is already used by {}. Use it anyway?", asConflictControl), True)
 			Return
 		EndIf
 	EndIf
@@ -288,6 +324,11 @@ Event OnOptionSliderOpen(Int aiOption)
 		SetSliderDialogDefaultValue(5.0)
 		SetSliderDialogRange(3.0, 15.0)
 		SetSliderDialogInterval(1.0)
+	ElseIf aiOption == _optRival
+		SetSliderDialogStartValue(AoT_Rivals.OptPct() as Float)
+		SetSliderDialogDefaultValue(AoT_Guilds.DataInt("aot_rival_opt_default", 25) as Float)
+		SetSliderDialogRange(0.0, 50.0)
+		SetSliderDialogInterval(1.0)
 	EndIf
 EndEvent
 
@@ -314,6 +355,9 @@ Event OnOptionSliderAccept(Int aiOption, Float afValue)
 	ElseIf aiOption == _optOffers
 		StorageUtil.SetIntValue(None, "aot_board_offers", afValue as Int)
 		SetSliderOptionValue(aiOption, afValue, "{0}")
+	ElseIf aiOption == _optRival
+		StorageUtil.SetIntValue(None, "aot_opt_rival_pct", afValue as Int)
+		SetSliderOptionValue(aiOption, AoT_Rivals.OptPct() as Float, "{0}")
 	EndIf
 EndEvent
 
@@ -410,7 +454,7 @@ Event OnOptionMenuAccept(Int aiOption, Int aiIndex)
 		Return
 	EndIf
 	If !AoT_Core.SetCardTree(slot, _enum[aiIndex])
-		ShowMessage("That tree is already shown in another column.", False)
+		ShowMessage("$AoT_MCM_MsgTreeShown", False)
 		Return
 	EndIf
 	SetMenuOptionValue(aiOption, Shown(_enum[aiIndex]))
@@ -473,6 +517,10 @@ Event OnOptionDefault(Int aiOption)
 		StorageUtil.SetIntValue(None, "aot_opt_debug", 0)
 		SetToggleOptionValue(aiOption, False)
 		Return
+	ElseIf aiOption == _optRival
+		StorageUtil.UnsetIntValue(None, "aot_opt_rival_pct")
+		SetSliderOptionValue(aiOption, AoT_Rivals.OptPct() as Float, "{0}")
+		Return
 	EndIf
 	Int slot = SlotOf(aiOption)
 	If slot < 0
@@ -484,32 +532,34 @@ EndEvent
 
 Event OnOptionHighlight(Int aiOption)
 	If aiOption == _optKey
-		SetInfoText("The key that opens the adventurer card. Default F7. The card opens only for guild members.")
+		SetInfoText("$AoT_MCM_InfoCardKey")
 	ElseIf aiOption == _optMod
-		SetInfoText("A key to hold with the card key to open the card: Shift, Ctrl or Alt (left or right), or no modifier. With one chosen, the card key alone does not open it. The portrait key takes the same modifier. Default: no modifier.")
+		SetInfoText("$AoT_MCM_InfoCardModifier")
 	ElseIf aiOption == _optPortrait
-		SetInfoText("Takes your portrait for the adventurer card and opens the page where you pick its background. With a portrait already taken, it opens the page, which can take another. Default F8. Needs Lodestone 1.12.1 or newer.")
+		SetInfoText("$AoT_MCM_InfoPortraitKey")
 	ElseIf aiOption == _optFee
-		SetInfoText("Multiplies the fee paid at the attendant to unlock a band of contracts. 0 means no fee at all. Default 1.0.")
+		SetInfoText("$AoT_MCM_InfoFeeMultiplier")
 	ElseIf aiOption == _optPts
-		SetInfoText("Multiplies the points a finished contract gives. Default 1.0.")
+		SetInfoText("$AoT_MCM_InfoPointsMultiplier")
 	ElseIf aiOption == _optOffers
-		SetInfoText("How many contracts the board offers at each refresh, 3 to 15. Default 5.")
+		SetInfoText("$AoT_MCM_InfoBoardOffers")
 	ElseIf aiOption == _optD32
-		SetInfoText("Hides the vanilla bounty and steward quests the guild replaces. Default on. With it on, stewards and innkeepers do not offer them.")
+		SetInfoText("$AoT_MCM_InfoSuppressBounties")
 	ElseIf aiOption == _optSound
-		SetInfoText("The murmur of people talking in the guild halls. Default on. The tavern music of the halls is the game's own and follows the game's music volume.")
+		SetInfoText("$AoT_MCM_InfoHallSound")
 	ElseIf aiOption == _optBonus
-		SetInfoText("A bonus that grows with your guild rank: Health, Magicka and Stamina, and cheaper guild fees from rank D on. Only the bonus of your current rank applies. Default on.")
+		SetInfoText("$AoT_MCM_InfoRankBonus")
 	ElseIf aiOption == _optDebug
-		SetInfoText("Writes the guild's informational lines to the Papyrus log. Errors are always written. Default off.")
+		SetInfoText("$AoT_MCM_InfoDebugLog")
+	ElseIf aiOption == _optRival
+		SetInfoText("$AoT_MCM_InfoRivalChance")
 	EndIf
 	If GoldIndexOf(aiOption) >= 0
-		SetInfoText("Percent of the table's gold paid for this kind of mission, by its band. Missives quests are paid by Missives itself and do not change here. Default 100%.")
+		SetInfoText("$AoT_MCM_InfoGold")
 	ElseIf WeightIndexOf(aiOption) >= 0
-		SetInfoText("Rank points of a finished mission are the points of its band times this weight. 0 means this kind gives no points. Default: requests met in a hall 4, combat and kill hunts 3, client contracts, retrieve and track 2, the rest 1.")
+		SetInfoText("$AoT_MCM_InfoWeight")
 	EndIf
 	If SlotOf(aiOption) >= 0
-		SetInfoText("The skill whose perk tree this column of the card shows. With every column on (none), the card shows the five skills of highest level.")
+		SetInfoText("$AoT_MCM_InfoColumn")
 	EndIf
 EndEvent

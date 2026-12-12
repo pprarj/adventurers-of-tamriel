@@ -26,7 +26,17 @@ Fase 18 etapa 8a conserto 7 (D380): after a game load in the hall the giver stan
 made, which can be off its point, and nothing puts it back; alias 6 puts the giver back on its point after each game
 load (ReposeAfterLoad).
 Fase 18 etapa 18 (D390, D391): Remove never deletes a giver in dialogue; Defer marks it and the dispatcher deletes it
-after the dialogue (SweepLeaving).}
+after the dialogue (SweepLeaving).
+Fase 19 etapa 3 (D485, D486): alias 8 of a request carries a hold package (AoT_RequestGiverHoldPosition), which keeps the
+giver at its linked ref without keyword; Place and Repose make that marker on the giver's point and link it (HoldOn), and
+Forget deletes it. A giver that was paid walks to the interior door of the hall before it is removed (WalkOut); when it
+cannot, it is removed where it stands, and the log says why.
+Fase 19 etapa 3 conserto 1 (D902, D903): the linked ref of an actor is a plain pointer, and the hold package reads it
+each time it runs; a marker deleted while the giver still ran that package crashed the game in BGSProcedureHoldPosition.
+Forget no longer deletes the marker. Remove takes it (TakeMarker) and deletes it last (DropMarker): after the giver is
+disabled and unlinked when it is removed at once, after alias 8 is cleared when the giver is gone, and, for a giver that
+leaves later (Defer), by the sweep that disables it (the marker waits under the giver's form id, LeaveMarker). Every
+deleted marker writes one line with the package the giver was on.}
 
 Form Function HallForm(Int aiHall, Int aiIndex) Global
 	{The form of the hall row aiHall at aiIndex (0 the cell), from the interior plugin of that hall.}
@@ -71,6 +81,8 @@ Bool Function Place(Quest akQ, Int aiHall, FormList akBases) Global
 	g.ForceRefTo(a)
 	Keep(akQ, a)
 	KeepPoint(akQ, anchor, x, y, z)
+	; D485: the marker and the link before the enable, so the first package the giver picks is the hold one
+	HoldOn(akQ, a)
 	a.Enable()
 	Float t0 = Utility.GetCurrentRealTime()
 	While !a.Is3DLoaded() && Utility.GetCurrentRealTime() - t0 < 3.0
@@ -83,6 +95,7 @@ Bool Function Place(Quest akQ, Int aiHall, FormList akBases) Global
 	If ac
 		ac.SetDontMove(True)
 	EndIf
+	HoldOn(akQ, a)
 	Listen(akQ)
 	AoT_Core.Log("[AoT] Request: giver " + a + " of " + base + " placed in hall " + aiHall + " at " + place + ", " + akQ)
 	Return True
@@ -116,15 +129,132 @@ Function KeepPoint(Quest akQ, ObjectReference akAnchor, Float afX, Float afY, Fl
 	StorageUtil.SetFloatValue(akQ, "aot_req_giver_x", afX)
 	StorageUtil.SetFloatValue(akQ, "aot_req_giver_y", afY)
 	StorageUtil.SetFloatValue(akQ, "aot_req_giver_z", afZ)
+	StorageUtil.UnsetIntValue(akQ, "aot_req_giver_holding")
 EndFunction
 
-Function Forget(Quest akQ) Global
+Function HoldOn(Quest akQ, ObjectReference akGiver) Global
+	{D485: the marker of the giver's hold package, on the kept point, put back on the point on each call and linked to the
+	giver without keyword. One call at a time: the count is taken by one native call.
+	Fase 19 etapa 26 (D922, D925): the marker is the giver slot of the request's hall in AoT_HoldMarkers (every giver of a
+	hall stands on the same point), a ref of the missions plugin, never one made by PlaceAtMe (f19-s25). The marker a
+	save made before kept for the request is deleted (DropMarker) once the giver is linked to the new one.}
+	Actor ac = akGiver as Actor
+	ObjectReference anchor = StorageUtil.GetFormValue(akQ, "aot_req_giver_anchor") as ObjectReference
+	If !ac || !anchor
+		Return
+	EndIf
+	If StorageUtil.AdjustIntValue(akQ, "aot_req_giver_holding", 1) > 1
+		StorageUtil.AdjustIntValue(akQ, "aot_req_giver_holding", -1)
+		Return
+	EndIf
+	Int h = -1
+	AoT_Contract c = akQ as AoT_Contract
+	If c
+		h = c.HoldIndex
+	EndIf
+	ObjectReference p = None
+	If h >= 0 && h < 9
+		p = AoT_HoldMarker.Get(AoT_HoldMarker.GiverSlot(h))
+	EndIf
+	ObjectReference old = StorageUtil.GetFormValue(akQ, "aot_req_giver_marker") as ObjectReference
+	Int r = 0
+	If p
+		; the marker on the point before the link, so no package sees it anywhere else
+		p.MoveTo(anchor, StorageUtil.GetFloatValue(akQ, "aot_req_giver_x"), StorageUtil.GetFloatValue(akQ, "aot_req_giver_y"), 0.0, False)
+		p.SetAngle(0.0, 0.0, StorageUtil.GetFloatValue(akQ, "aot_req_giver_z"))
+		r = AoT_HoldMarker.Link(ac, p, None)
+		If old != p
+			StorageUtil.SetFormValue(akQ, "aot_req_giver_marker", p)
+			If old
+				DropMarker(old, ac, PackageOf(ac), "replaced by the marker of the plugin, " + akQ)
+			EndIf
+		EndIf
+		ac.EvaluatePackage()
+	EndIf
+	StorageUtil.AdjustIntValue(akQ, "aot_req_giver_holding", -1)
+	AoT_Core.Log("[AoT] Request: giver " + ac + " holds at " + p + " (hall " + h + "), set " + (r == 2) + ", linked " + (ac.GetLinkedRef() == p) + ", package " + ac.GetCurrentPackage() + ", " + akQ)
+EndFunction
+
+ObjectReference Function Forget(Quest akQ) Global
+	{What the request kept of its giver. D902: the hold marker is not deleted here; it is taken off the request and
+	returned, and the caller deletes it last (DropMarker) or hands it to the sweep (LeaveMarker).}
+	ObjectReference m = StorageUtil.GetFormValue(akQ, "aot_req_giver_marker") as ObjectReference
+	StorageUtil.UnsetFormValue(akQ, "aot_req_giver_marker")
+	StorageUtil.UnsetIntValue(akQ, "aot_req_giver_holding")
 	StorageUtil.UnsetIntValue(akQ, "aot_req_giver_id")
 	StorageUtil.UnsetFormValue(akQ, "aot_req_giver_base")
 	StorageUtil.UnsetFormValue(akQ, "aot_req_giver_anchor")
 	StorageUtil.UnsetFloatValue(akQ, "aot_req_giver_x")
 	StorageUtil.UnsetFloatValue(akQ, "aot_req_giver_y")
 	StorageUtil.UnsetFloatValue(akQ, "aot_req_giver_z")
+	Return m
+EndFunction
+
+String Function PackageOf(ObjectReference akGiver) Global
+	{D903: the package the giver runs now, for the line of DropMarker; read before the giver is disabled.}
+	Actor ac = None
+	If Bound(akGiver)
+		ac = akGiver as Actor
+	EndIf
+	If !ac
+		Return "none (no giver)"
+	EndIf
+	Return ac.GetCurrentPackage() as String
+EndFunction
+
+Function DropMarker(ObjectReference akMarker, ObjectReference akGiver, String asPackage, String asWhen) Global
+	{D902, D903: deletes the hold marker of a giver, as the last step of its removal. The giver, when it is still there,
+	is already disabled or out of alias 8; it is unlinked here before the delete, so no actor keeps a pointer to a deleted
+	marker. One line per deleted marker: when, the giver, the package it was on (asPackage, read by the caller before it
+	touched the giver), whether it was linked, and its link after.}
+	If !Bound(akMarker) || akMarker.GetBaseObject() != Game.GetFormFromFile(0x00003B, "Skyrim.esm")
+		Return
+	EndIf
+	If AoT_HoldMarker.IsOurs(akMarker)
+		; Fase 19 etapa 26 (D925): a marker of the plugin is shared by the givers of its hall and never deleted; only the
+		; giver that leaves lets go of it
+		Actor g = None
+		If Bound(akGiver)
+			g = akGiver as Actor
+		EndIf
+		If g && g.GetLinkedRef() == akMarker
+			PO3_SKSEFunctions.SetLinkedRef(g, None)
+		EndIf
+		AoT_Core.Log("[AoT] Request: hold marker " + akMarker + " of the plugin kept (" + asWhen + "), giver " + akGiver + " let go")
+		Return
+	EndIf
+	Actor ac = None
+	If Bound(akGiver)
+		ac = akGiver as Actor
+	EndIf
+	Bool linked = False
+	ObjectReference now = None
+	If ac
+		linked = ac.GetLinkedRef() == akMarker
+		If linked
+			PO3_SKSEFunctions.SetLinkedRef(ac, None)
+		EndIf
+		now = ac.GetLinkedRef()
+	EndIf
+	akMarker.Disable()
+	akMarker.Delete()
+	AoT_Core.Log("[AoT] Request: hold marker " + akMarker + " deleted (" + asWhen + "), giver " + akGiver + " was on package " + asPackage + ", linked " + linked + ", link now " + now)
+EndFunction
+
+Function LeaveMarker(ObjectReference akGiver, ObjectReference akMarker) Global
+	{D903: the hold marker of a giver that leaves later (Defer) waits under the giver's form id, in the co-save; the sweep
+	that removes the giver deletes it after it (LeftMarker), and a giver that no longer resolves drops it too.}
+	If Bound(akMarker) && Bound(akGiver)
+		StorageUtil.SetFormValue(None, "aot_req_leaving_marker_" + akGiver.GetFormID(), akMarker)
+	EndIf
+EndFunction
+
+ObjectReference Function LeftMarker(Int aiId) Global
+	{D903: the marker LeaveMarker kept for the giver of form id aiId, taken off the store.}
+	String k = "aot_req_leaving_marker_" + aiId
+	ObjectReference m = StorageUtil.GetFormValue(None, k) as ObjectReference
+	StorageUtil.UnsetFormValue(None, k)
+	Return m
 EndFunction
 
 Bool Function Bound(ObjectReference akRef) Global
@@ -201,45 +331,159 @@ Function Remove(Quest akQ) Global
 		p.UnregisterForMenu("Loading Menu")
 	EndIf
 	ReferenceAlias g = akQ.GetAlias(8) as ReferenceAlias
+	; D902: the hold marker is deleted last on every path (DropMarker), never before the giver stops using it
 	If !g
-		Forget(akQ)
+		DropMarker(Forget(akQ), None, "none (no alias 8)", "no alias, " + akQ)
 		Return
 	EndIf
 	ObjectReference live = Resolve(akQ)
 	Int id = StorageUtil.GetIntValue(akQ, "aot_req_giver_id", 0)
+	ObjectReference m = None
 	If !live
 		If id != 0
 			AoT_Core.Log("[AoT] Request: the giver of " + akQ + " (form id " + id + ") no longer resolves, only the alias is cleared")
 		EndIf
-		Forget(akQ)
+		m = Forget(akQ)
 		g.Clear()
+		DropMarker(m, None, "none (no giver)", "giver gone, " + akQ)
 		Return
 	EndIf
 	If IsMaster(live)
-		Forget(akQ)
+		String mp = PackageOf(live)
+		m = Forget(akQ)
 		g.Clear()
+		DropMarker(m, live, mp, "master stays, " + akQ)
 		AoT_Core.Log("[AoT] Request: master " + live + " left the request and stays, " + akQ)
 		Return
 	EndIf
 	If !Own(akQ, live)
-		Forget(akQ)
+		m = Forget(akQ)
 		g.Clear()
+		DropMarker(m, None, "none (not the giver)", "id taken, " + akQ)
 		AoT_Core.Log("[AoT] Request: the form id " + id + " of the giver of " + akQ + " now names " + live + ", left untouched")
 		Return
 	EndIf
-	Forget(akQ)
+	m = Forget(akQ)
 	StorageUtil.UnsetFormValue(live, "aot_req_giver_of")
-	If live.IsInDialogueWithPlayer()
+	; D486: a giver that was paid walks to the door of the hall; the sweep of the dispatcher walks it and then removes it
+	Bool talking = live.IsInDialogueWithPlayer()
+	Bool paid = akQ.IsStageDone(100)
+	String why = ""
+	If paid
+		why = WalkBlock(live as Actor, (akQ as AoT_Contract).HoldIndex)
+	EndIf
+	If paid && why == ""
+		StorageUtil.SetIntValue(live, "aot_req_giver_walk", (akQ as AoT_Contract).HoldIndex + 1)
+		; D903: the marker stays until the sweep has disabled the giver
+		LeaveMarker(live, m)
+		Defer(live, akQ)
+		g.Clear()
+		If !talking
+			; no menu close will come for a giver that is not talking
+			AoT_RequestDispatchAlias d = Dispatcher()
+			If d
+				d.RegisterForSingleUpdateGameTime(0.01)
+			EndIf
+		EndIf
+		Return
+	EndIf
+	If talking
 		; D390: a giver deleted in the middle of its dialogue left the topic manager on a deleted actor (the crash of
 		; round 1 of 1.4.0); the dispatcher disables and deletes it once the dialogue is over (SweepLeaving)
+		LeaveMarker(live, m)
 		Defer(live, akQ)
 		g.Clear()
 		Return
 	EndIf
+	; D902: the package is read first; the disable stops the giver's AI, the marker goes (unlinked first), then the giver
+	String pkg = PackageOf(live)
 	live.Disable()
+	DropMarker(m, live, pkg, "removed at once, " + akQ)
 	live.Delete()
 	g.Clear()
-	AoT_Core.Log("[AoT] Request: giver " + live + " removed, " + akQ)
+	If why != ""
+		why = ", no walk to the door: " + why
+	EndIf
+	AoT_Core.Log("[AoT] Request: giver " + live + " removed" + why + ", " + akQ)
+EndFunction
+
+ObjectReference Function ExitDoor(Int aiHall) Global
+	{D486: the interior door of hall aiHall (aot_req_exit of missions.json, in the hall's interior plugin).}
+	If aiHall < 0
+		Return None
+	EndIf
+	String plug = JsonUtil.GetStringValue(AoT_Attendant.HallsPath(), "aot_hall_plugin_" + aiHall, "")
+	Int id = JsonUtil.IntListGet(AoT_ContractsCtl.MissionsPath(), "aot_req_exit", aiHall)
+	If plug == "" || id <= 0
+		Return None
+	EndIf
+	Return Game.GetFormFromFile(id, plug) as ObjectReference
+EndFunction
+
+String Function WalkBlock(Actor akGiver, Int aiHall) Global
+	{D486: why the giver cannot walk to the door of hall aiHall now, or empty when it can.}
+	If !akGiver
+		Return "no actor"
+	ElseIf akGiver.IsDead()
+		Return "dead"
+	ElseIf !akGiver.Is3DLoaded()
+		Return "not loaded"
+	ElseIf Game.GetPlayer().GetParentCell() != HallCell(aiHall)
+		Return "the player is out of the hall"
+	ElseIf !ExitDoor(aiHall)
+		Return "no door"
+	EndIf
+	Return ""
+EndFunction
+
+String Function WalkOut(Actor akGiver, Int aiHall, Int aiId) Global
+	{D486: the paid giver walks to the interior door of hall aiHall, by the Travel package override of the rescued person
+	(defaultTravelToLinkCustom01) on its linked ref LinkCustom01. Waits in steps of half a second, aot_req_leave_seconds at
+	most, until the giver is within aot_req_leave_radius of the door; ends at once when the player leaves the hall, the
+	giver unloads or dies, or a game load has already swept it from the list. Returns how it ended. Nothing depends on
+	the package end event: a path that does not close ends by the time.}
+	String how = WalkBlock(akGiver, aiHall)
+	If how != ""
+		Return "no walk to the door: " + how
+	EndIf
+	String mis = AoT_ContractsCtl.MissionsPath()
+	ObjectReference out = ExitDoor(aiHall)
+	Package travel = Game.GetFormFromFile(0x0235E0, "Skyrim.esm") as Package
+	Keyword link = Game.GetFormFromFile(0x05D5E6, "Skyrim.esm") as Keyword
+	Int all = JsonUtil.GetIntValue(mis, "aot_req_leave_seconds", 30) * 2
+	Int steps = 0
+	Float near = JsonUtil.GetIntValue(mis, "aot_req_leave_radius", 220) as Float
+	Int was = akGiver.GetDistance(out) as Int
+	akGiver.SetDontMove(False)
+	PO3_SKSEFunctions.SetLinkedRef(akGiver, out, link)
+	ActorUtil.AddPackageOverride(akGiver, travel, 100, 1)
+	akGiver.EvaluatePackage()
+	AoT_Core.Log("[AoT] Request: giver " + akGiver + " walks to door " + out + " of hall " + aiHall + ", distance " + was + ", package " + akGiver.GetCurrentPackage())
+	While how == "" && steps < all
+		Utility.Wait(0.5)
+		steps += 1
+		If !Bound(akGiver) || !StorageUtil.IntListHas(None, "aot_req_givers_leaving", aiId)
+			Return "removed by another sweep"
+		EndIf
+		how = WalkBlock(akGiver, aiHall)
+		If how == "" && akGiver.GetDistance(out) <= near
+			how = "at the door"
+		EndIf
+	EndWhile
+	If how == ""
+		how = "time over"
+	EndIf
+	ActorUtil.RemovePackageOverride(akGiver, travel)
+	Return "walk ended: " + how + ", " + (steps / 2) + " s, distance " + was + " -> " + akGiver.GetDistance(out) as Int
+EndFunction
+
+Bool Function Talking(ObjectReference akRef) Global
+	{D391: waits for the end of the dialogue, at most 5 s of real time; True when it still goes on.}
+	Float t0 = Utility.GetCurrentRealTime()
+	While akRef.IsInDialogueWithPlayer() && Utility.GetCurrentRealTime() - t0 < 5.0
+		Utility.Wait(0.25)
+	EndWhile
+	Return akRef.IsInDialogueWithPlayer()
 EndFunction
 
 Function Defer(ObjectReference akGiver, Quest akQ) Global
@@ -253,7 +497,7 @@ Function Defer(ObjectReference akGiver, Quest akQ) Global
 	If d
 		d.WatchLeaving()
 	EndIf
-	AoT_Core.Log("[AoT] Request: giver " + akGiver + " is in dialogue, removal deferred to the end of the dialogue (dispatcher " + d + "), " + akQ)
+	AoT_Core.Log("[AoT] Request: giver " + akGiver + " is in dialogue " + akGiver.IsInDialogueWithPlayer() + ", removal deferred (dispatcher " + d + "), " + akQ)
 EndFunction
 
 AoT_RequestDispatchAlias Function Dispatcher() Global
@@ -273,6 +517,8 @@ Int Function SweepLeaving(String asWhy) Global
 	{D390, D391: every giver of aot_req_givers_leaving that is no longer in dialogue is disabled and deleted. An id that
 	no longer resolves (the engine dropped the reference) or that now names a reference without the mark leaves the list
 	untouched; a giver still in dialogue after the wait (at most 5 s of real time per giver) stays for the next sweep.
+	D486: a paid giver first walks to the door (WalkOut), except in a sweep of a game load or a loading screen, and the
+	dialogue is asked about again after the walk. The thread that takes the id off the list is the one that deletes.
 	Returns how many stay in the list.}
 	String k = "aot_req_givers_leaving"
 	Int i = StorageUtil.IntListCount(None, k) - 1
@@ -280,24 +526,41 @@ Int Function SweepLeaving(String asWhy) Global
 		Int id = StorageUtil.IntListGet(None, k, i)
 		ObjectReference r = Game.GetFormEx(id) as ObjectReference
 		If !Bound(r)
-			StorageUtil.IntListRemove(None, k, id, True)
+			; D903: the thread that takes the id off the list drops the marker; no giver is left to hold it
+			If StorageUtil.IntListRemove(None, k, id, True) > 0
+				DropMarker(LeftMarker(id), None, "none (no giver)", "leaving giver gone, " + asWhy)
+			EndIf
 			AoT_Core.Log("[AoT] Request: a giver leaving (form id " + id + ") no longer resolves, dropped from the list (" + asWhy + ")")
 		ElseIf !r.GetBaseObject() || StorageUtil.GetFormValue(r, "aot_req_giver_leaving") != r.GetBaseObject()
-			StorageUtil.IntListRemove(None, k, id, True)
+			If StorageUtil.IntListRemove(None, k, id, True) > 0
+				DropMarker(LeftMarker(id), None, "none (not the giver)", "leaving id taken, " + asWhy)
+			EndIf
 			AoT_Core.Log("[AoT] Request: the form id " + id + " of a giver leaving now names " + r + ", left untouched (" + asWhy + ")")
 		Else
-			Float t0 = Utility.GetCurrentRealTime()
-			While r.IsInDialogueWithPlayer() && Utility.GetCurrentRealTime() - t0 < 5.0
-				Utility.Wait(0.25)
-			EndWhile
-			If r.IsInDialogueWithPlayer()
+			Bool busy = Talking(r)
+			String how = ""
+			Int hall = StorageUtil.GetIntValue(r, "aot_req_giver_walk", 0) - 1
+			If !busy && hall >= 0 && (asWhy == "dialogue" || asWhy == "update")
+				StorageUtil.UnsetIntValue(r, "aot_req_giver_walk")
+				how = ", " + WalkOut(r as Actor, hall, id)
+				busy = Bound(r) && Talking(r)
+			EndIf
+			If busy
 				AoT_Core.Log("[AoT] Request: giver " + r + " still in dialogue, kept for the next sweep (" + asWhy + ")")
-			Else
-				StorageUtil.IntListRemove(None, k, id, True)
-				StorageUtil.UnsetFormValue(r, "aot_req_giver_leaving")
-				r.Disable()
-				r.Delete()
-				AoT_Core.Log("[AoT] Request: giver " + r + " removed after the dialogue (" + asWhy + ")")
+			ElseIf StorageUtil.IntListRemove(None, k, id, True) > 0
+				ObjectReference lm = LeftMarker(id)
+				If Bound(r)
+					StorageUtil.UnsetFormValue(r, "aot_req_giver_leaving")
+					StorageUtil.UnsetIntValue(r, "aot_req_giver_walk")
+					; D903: as Remove (D902): package read, giver disabled, marker unlinked and deleted, giver deleted
+					String pkg = PackageOf(r)
+					r.Disable()
+					DropMarker(lm, r, pkg, "after the giver left, " + asWhy)
+					r.Delete()
+				Else
+					DropMarker(lm, None, "none (no giver)", "after the giver left, " + asWhy)
+				EndIf
+				AoT_Core.Log("[AoT] Request: giver " + r + " removed after the dialogue (" + asWhy + ")" + how)
 			EndIf
 		EndIf
 		i -= 1
@@ -337,6 +600,7 @@ Bool Function Repose(Quest akQ, ObjectReference akGiver) Global
 	If ac
 		ac.SetDontMove(True)
 	EndIf
+	HoldOn(akQ, akGiver)
 	Return True
 EndFunction
 

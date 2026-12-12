@@ -27,7 +27,13 @@ Every entry writes [AoT] Request: hall <h> entered, and every way out of the dis
 Fase 18 etapa 9 conserto 3 (D352, D353): the entry seeds the board offers before it claims the dispatcher, and the cap
 counts only the requests offered and not ended.
 Fase 18 etapa 18 (D390, D391): the givers a request left in dialogue (AoT_RequestGiver.Defer) are disabled and deleted
-here, after the close of the Dialogue Menu, on each game load and on each loading screen (Sweep).}
+here, after the close of the Dialogue Menu, on each game load and on each loading screen (Sweep).
+Fase 19 etapa 3 (D486): the sweep after a dialogue walks a paid giver to the door; a game-time update sweeps too, for a
+giver that was not talking.
+Fase 19 etapa 8 conserto 1 (D905 to D907): the bodies of a delivered ambush that carried its reward (AoT_RequestTrap)
+are handed here at the delivery (Keep) and stay, persistent, until the player is out of the place (CheckKept: on each
+loading screen, each game load and a game-time update while any is held), or until two game days pass. The quest
+stops at the delivery and cannot hold them.}
 
 FormList Property Pool Auto
 FormList Property Givers Auto
@@ -50,9 +56,20 @@ AoT_Contract[] _pool
 Int[] _hold
 Int _n = 0
 Int _nMain = 0
+; Fase 19 etapa 12 (D573): the guild-only requests (aot_req_guild_flst) sit at _gStart to _n - 1, after every other
+; pool; the giver roll never draws them and the common cap never counts them, the master gives them through the gate
+Int _gStart = 0
 Cell[] _halls
 Int _nHalls = 0
 Bool _sweeping = False
+; D905: the bodies kept after a delivered ambush. A flag, not a test of the arrays (a save made before them loads them
+; None, and a None array cannot be compared); the three arrays are parallel, _nKept long.
+ObjectReference[] _kept
+Location[] _keptPlace
+Float[] _keptDue
+Int _nKept = 0
+Bool _keptReady = False
+Bool _keptChecking = False
 
 Event OnInit()
 	ReadTunables()
@@ -63,23 +80,154 @@ Event OnPlayerLoadGame()
 	the same hall served and is skipped.}
 	_inHall = -1
 	ReadTunables()
+	; D486: a walk the save caught in the middle holds the claim; the load takes it, removes the giver, and that walk ends
+	; at its next step (its id has left the list)
+	_sweeping = False
 	Sweep("load")
+	CheckKept("load")
 	Entered("load")
 EndEvent
 
 Event OnMenuClose(String asMenuName)
 	If asMenuName == "Loading Menu"
 		Sweep("loading")
+		CheckKept("loading")
 		Entered("loading")
 	ElseIf asMenuName == "Dialogue Menu"
 		Sweep("dialogue")
 	EndIf
 EndEvent
 
+Event OnUpdateGameTime()
+	{D486: one sweep, asked for by AoT_RequestGiver.Remove for a giver that was not talking. D905: the bodies kept are
+	checked on the same update, which they ask again while any is held.}
+	Sweep("update")
+	CheckKept("update")
+EndEvent
+
 Function WatchLeaving()
 	{Fase 18 etapa 18 (D390): called by AoT_RequestGiver.Defer. The close of the Dialogue Menu sweeps the givers leaving;
 	the registration ends when the list is empty. A game load drops it, and the load sweeps instead.}
 	RegisterForMenu("Dialogue Menu")
+EndFunction
+
+Function Keep(ObjectReference[] akFoes, Int aiN, Location akPlace)
+	{D905: called by AoT_RequestTrap at the delivery of an ambush whose reward is on the bodies. The bodies stay where they
+	fell, held here (the script array keeps them persistent, as the quest's own array did), until CheckKept finds the player
+	out of akPlace. Past 24 held, the extra ones are deleted at once (a log line says how many).}
+	If aiN < 1
+		Return
+	EndIf
+	Float due = Utility.GetCurrentGameTime() + 2.0
+	If !_keptReady
+		_kept = new ObjectReference[24]
+		_keptPlace = new Location[24]
+		_keptDue = new Float[24]
+		_nKept = 0
+		_keptReady = True
+	EndIf
+	Int kept = 0
+	Int over = 0
+	Int i = 0
+	While i < aiN
+		ObjectReference r = akFoes[i]
+		If r
+			If _nKept < _kept.Length
+				_kept[_nKept] = r
+				_keptPlace[_nKept] = akPlace
+				_keptDue[_nKept] = due
+				_nKept += 1
+				kept += 1
+			Else
+				r.Delete()
+				over += 1
+			EndIf
+		EndIf
+		i += 1
+	EndWhile
+	AoT_Core.Log("[AoT] Request: " + kept + " bodies kept until the player leaves " + akPlace + ", " + over + " over the cap deleted, " + _nKept + " held")
+	RegisterForSingleUpdateGameTime(0.05)
+EndFunction
+
+Function CheckKept(String asWhy)
+	{D905: the player out of the place of a held body (the place and its children are in; its parent and any other location
+	are out), or two game days after the delivery, deletes it. A location not read yet (None, right after a load, D797)
+	holds, and the update asks again. One check at a time (the check and the claim of _keptChecking have no call between
+	them). Only the Delete: the dead are not disabled (D278, D586). One line when any was deleted.}
+	If !_keptReady || _nKept < 1 || _keptChecking
+		Return
+	EndIf
+	_keptChecking = True
+	Location loc = Game.GetPlayer().GetCurrentLocation()
+	Float now = Utility.GetCurrentGameTime()
+	Int n = _nKept
+	Int freed = 0
+	Int dead = 0
+	Int expired = 0
+	Int i = 0
+	While i < n
+		ObjectReference r = _kept[i]
+		If r
+			Location place = _keptPlace[i]
+			Bool go = False
+			If now > _keptDue[i]
+				go = True
+				expired += 1
+			ElseIf loc
+				If !place || !(loc == place || place.IsChild(loc))
+					go = True
+				EndIf
+			EndIf
+			If go
+				Actor a = r as Actor
+				If a && a.IsDead()
+					dead += 1
+				EndIf
+				r.Delete()
+				_kept[i] = None
+				freed += 1
+			EndIf
+		EndIf
+		i += 1
+	EndWhile
+	; the list is closed up with no call in between: a Keep that landed meanwhile is past n and is moved, never lost
+	Int cur = _nKept
+	Int w = 0
+	i = 0
+	While i < cur
+		If _kept[i]
+			If w != i
+				_kept[w] = _kept[i]
+				_keptPlace[w] = _keptPlace[i]
+				_keptDue[w] = _keptDue[i]
+			EndIf
+			w += 1
+		EndIf
+		i += 1
+	EndWhile
+	i = w
+	While i < cur
+		_kept[i] = None
+		_keptPlace[i] = None
+		_keptDue[i] = 0.0
+		i += 1
+	EndWhile
+	_nKept = w
+	_keptChecking = False
+	If freed > 0
+		AoT_Core.Log("[AoT] Request: kept bodies deleted, " + freed + " (" + dead + " dead, " + expired + " expired), " + w + " held, " + asWhy + ", player at " + loc)
+	EndIf
+	If w > 0
+		RegisterForSingleUpdateGameTime(0.05)
+	EndIf
+EndFunction
+
+Int Function KeptCount()
+	{D905: the bodies held now; read by tests.}
+	If !_keptReady
+		Return 0
+	EndIf
+	Return _nKept
 EndFunction
 
 Function Sweep(String asWhy)
@@ -99,15 +247,26 @@ EndFunction
 
 Function ReadTunables()
 	{The tunables of missions.json, the pools and the hall cells, read once per load.}
-	_pool = new AoT_Contract[64]
-	_hold = new Int[64]
-	_n = 0
+	; D573: three pools now (common, extra, guild-only), at most 32 each
+	; Fase 19 etapa 22 (D780): the arrays are built in locals and published at the end, with no call between the five
+	; assignments; two reads that overlap (OnInit and a load) each build their own and never write into the other's
+	AoT_Contract[] reqs = new AoT_Contract[96]
+	Int[] holds = new Int[96]
 	String path = AoT_ContractsCtl.MissionsPath()
-	ReadPool(Pool)
-	_nMain = _n
+	Int n = ReadPool(Pool, reqs, holds, 0)
+	Int nMain = n
 	If JsonUtil.IntListCount(path, "aot_req_extra_flst") >= 1
-		ReadPool(Game.GetFormFromFile(JsonUtil.IntListGet(path, "aot_req_extra_flst", 0), AoT_ContractsCtl.MissionsPluginName()) as FormList)
+		n = ReadPool(Game.GetFormFromFile(JsonUtil.IntListGet(path, "aot_req_extra_flst", 0), AoT_ContractsCtl.MissionsPluginName()) as FormList, reqs, holds, n)
 	EndIf
+	Int gStart = n
+	n = ReadPool(AoT_PlayerGuild.GuildOnlyList(6), reqs, holds, n)
+	_pool = reqs
+	_hold = holds
+	_nMain = nMain
+	_gStart = gStart
+	_n = n
+	; Always on: one line per read, the three numbers the master and the giver roll walk by
+	Debug.Trace("[AoT] Dispatch: pools read n=" + n + " nMain=" + nMain + " gStart=" + gStart)
 	_lock = JsonUtil.GetIntValue(path, "aot_req_lock_hours", 72) / 24.0
 	_retry = JsonUtil.GetIntValue(path, "aot_req_retry_hours", 6) / 24.0
 	_max = JsonUtil.GetIntValue(path, "aot_req_max_open", 2)
@@ -130,25 +289,28 @@ Function ReadTunables()
 	RegisterForMenu("Loading Menu")
 EndFunction
 
-Function ReadPool(FormList akPool)
-	{One pool after what the array already holds (at most 32 each, 64 in all), with each request's hall.}
+Int Function ReadPool(FormList akPool, AoT_Contract[] akInto, Int[] akHold, Int aiN)
+	{One pool after the aiN requests akInto already holds (at most 32 each, 96 in all), with each request's hall. D780:
+	the arrays are the caller's, never the published ones; returns the new count.}
 	If !akPool
-		Return
+		Return aiN
 	EndIf
 	Int size = akPool.GetSize()
 	If size > 32
 		size = 32
 	EndIf
+	Int n = aiN
 	Int i = 0
-	While i < size && _n < _pool.Length
+	While i < size && n < akInto.Length
 		AoT_Contract q = akPool.GetAt(i) as AoT_Contract
 		If q
-			_pool[_n] = q
-			_hold[_n] = q.HoldIndex
-			_n += 1
+			akInto[n] = q
+			akHold[n] = q.HoldIndex
+			n += 1
 		EndIf
 		i += 1
 	EndWhile
+	Return n
 EndFunction
 
 Int Function TakeBusy(String asWho)
@@ -197,6 +359,8 @@ Function Entered(String asWhy)
 	; D352: the board offers are seeded (once per save, a read of every board list) before the claim, not inside the
 	; offer: in the f18e9-r4 the first entry held the dispatcher 66 s in it and the master's ask waited for that
 	AoT_MissionPlace.SeedBoard()
+	; D543: the guild count runs at a hall entry, before the claim (as the seed above, D352), never on a clock
+	AoT_Guilds.Tally("hall " + h)
 	Int tok = TakeBusy("hall " + h)
 	If tok == 0
 		AoT_Core.Log("[AoT] Request: hall " + h + ": the dispatcher is busy since " + _busyAt + " (" + _busyWho + "), entry skipped")
@@ -222,7 +386,8 @@ Int Function CountOpen(Int aiHall)
 				AoT_Core.Log("[AoT] Request: " + q + " runs at stage " + s + ", stopping " + q.IsStopping() + ", ended, not counted")
 			ElseIf s < 10
 				q.Retire()
-			Else
+			ElseIf i < _gStart
+				; D573: a guild-only request is counted by its own gate, not here
 				open += 1
 				_taken = _taken || _hold[i] == aiHall
 			EndIf
@@ -243,7 +408,8 @@ Function Dispatch(Int aiHall, Int aiTok)
 		Return
 	EndIf
 	_nextHall[aiHall] = now + _retry
-	Int n = _n
+	; D573: the guild-only requests are never placed with a giver of their own
+	Int n = _gStart
 	Int open = CountOpen(aiHall)
 	Bool taken = _taken
 	If taken || open >= _max
@@ -318,6 +484,17 @@ Bool Function OfferFromMaster(Int aiHall, Actor akMaster)
 		AoT_Core.Log("[AoT] Master: hall " + aiHall + " rank " + rank + " floor " + floor + " busy " + (_busyAt > 0.0) + ", nothing offered")
 		Return False
 	EndIf
+	; Fase 19 etapa 12 (D573): the guild-only request first, through the one gate, outside the common cap and the one
+	; giver of the hall; without a guild, or at the guild-only cap, the common request as before
+	If AoT_PlayerGuild.GuildOnlyGate("master")
+		If GuildFromMaster(aiHall, akMaster, tok)
+			FreeBusy(tok)
+			Return True
+		EndIf
+		If tok != _gen
+			Return False
+		EndIf
+	EndIf
 	Int open = CountOpen(aiHall)
 	Bool taken = _taken
 	If taken || open >= _max || _nMain < 1
@@ -325,31 +502,39 @@ Bool Function OfferFromMaster(Int aiHall, Actor akMaster)
 		FreeBusy(tok)
 		Return False
 	EndIf
+	; D780: one view of the pools for the whole walk (a read that lands meanwhile publishes new arrays, never edits
+	; these), and a guild-only request (kind 2) is never the common one, wherever it sits
+	AoT_Contract[] reqs = _pool
+	Int[] holds = _hold
+	Int nMain = _nMain
+	If nMain > _gStart
+		nMain = _gStart
+	EndIf
 	Bool[] tried = new Bool[64]
-	Int start = Utility.RandomInt(0, _nMain - 1)
+	Int start = Utility.RandomInt(0, nMain - 1)
 	Int round = 0
 	Int i = 0
-	While round < _nMain
+	While round < nMain
 		Int best = -1
 		i = 0
-		While i < _nMain
-			Int k = (start + i) % _nMain
-			If !tried[k] && _hold[k] == aiHall && !_pool[k].IsRunning() && BandPaidOrFree(_pool[k].Band)
-				If best < 0 || _pool[k].Band > _pool[best].Band
+		While i < nMain
+			Int k = (start + i) % nMain
+			If !tried[k] && holds[k] == aiHall && reqs[k].Kind != 2 && !reqs[k].IsRunning() && BandPaidOrFree(reqs[k].Band)
+				If best < 0 || reqs[k].Band > reqs[best].Band
 					best = k
 				EndIf
 			EndIf
 			i += 1
 		EndWhile
 		If best < 0
-			round = _nMain
+			round = nMain
 		Else
 			tried[best] = True
-			AoT_Contract q = _pool[best]
+			AoT_Contract q = reqs[best]
 			If TryOffer(q, aiHall, tok, akMaster)
 				q.TryOpen()
 				_nextHall[aiHall] = Utility.GetCurrentGameTime() + _lock
-				AoT_Core.Log("[AoT] Master: " + akMaster + " gave " + q + " band " + q.Band + " in hall " + aiHall + ", stage " + q.GetStage())
+				AoT_Core.Log("[AoT] Master: " + akMaster + " gave " + q + " band " + q.Band + " kind " + q.Kind + " in hall " + aiHall + ", stage " + q.GetStage())
 				FreeBusy(tok)
 				Return True
 			EndIf
@@ -361,6 +546,35 @@ Bool Function OfferFromMaster(Int aiHall, Actor akMaster)
 	EndWhile
 	AoT_Core.Log("[AoT] Master: hall " + aiHall + " has no request of an open band to give")
 	FreeBusy(tok)
+	Return False
+EndFunction
+
+Bool Function GuildFromMaster(Int aiHall, Actor akMaster, Int aiTok)
+	{D573: one guild-only request of hall aiHall, not running, of a paid or free band, from a random one on (two formats,
+	so the master does not give the same one each time). Accepted at once (TryOpen), as the common one. The hall is not
+	locked: the giver roll is another channel.}
+	Int n = _n - _gStart
+	Int start = 0
+	If n > 1
+		start = Utility.RandomInt(0, n - 1)
+	EndIf
+	Int i = 0
+	While i < n
+		Int k = _gStart + (start + i) % n
+		AoT_Contract q = _pool[k]
+		If _hold[k] == aiHall && !q.IsRunning() && BandPaidOrFree(q.Band)
+			If TryOffer(q, aiHall, aiTok, akMaster)
+				q.TryOpen()
+				AoT_Core.Log("[AoT] Master: " + akMaster + " gave " + q + " band " + q.Band + " kind " + q.Kind + " in hall " + aiHall + ", stage " + q.GetStage())
+				Return True
+			EndIf
+			If aiTok != _gen
+				Return False
+			EndIf
+		EndIf
+		i += 1
+	EndWhile
+	AoT_Core.Log("[AoT] Master: hall " + aiHall + " has no guild-only request of an open band to give (" + n + " in the pool)")
 	Return False
 EndFunction
 

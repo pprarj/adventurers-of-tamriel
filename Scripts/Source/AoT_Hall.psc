@@ -66,7 +66,12 @@ Function ExcludeFromRealNames() Global
 	in etapa 10 (nine refs per base), so the two bases are added to that list. No master and no file of the other mod:
 	the list is looked up by form file and only when the plugin is installed; the addition stays in the save and is made
 	again, if missing, at every load. Without the other mod nothing happens.}
-	If !Game.IsPluginInstalled("RealNamesExtended.esp") || !Game.IsPluginInstalled("AdventurersOfTamriel.esp")
+	; Fase 19 etapa 23 (D865): each group of bases has its own check (the staff in AdventurersOfTamriel.esp, the nine masters
+	; in AdventurersOfTamriel_Missions.esp); with neither installed there is nothing to list
+	If !Game.IsPluginInstalled("RealNamesExtended.esp")
+		Return
+	EndIf
+	If !Game.IsPluginInstalled("AdventurersOfTamriel.esp") && !Game.IsPluginInstalled("AdventurersOfTamriel_Missions.esp")
 		Return
 	EndIf
 	; Fase 16 etapa 9 (D131): one call at a time. The load event of the MCM and the attendant tick can both arrive here
@@ -94,16 +99,94 @@ Function _ExcludeFromRealNamesLocked() Global
 		Debug.Trace("[AoT] Real Names: list RealNamesNonUniqueNoRename not found")
 		Return
 	EndIf
-	Form att = Game.GetFormFromFile(0x000D99, "AdventurersOfTamriel.esp")
-	Form exm = Game.GetFormFromFile(0x000E2E, "AdventurersOfTamriel.esp")
-	If att && !lst.HasForm(att)
-		lst.AddForm(att)
-		Debug.Trace("[AoT] Real Names: attendant base added to RealNamesNonUniqueNoRename")
+	; Fase 19 etapa 15 (D693): every base of the two roles, read from the lists AoT_AttendantBases and AoT_ExaminerBases
+	If Game.IsPluginInstalled("AdventurersOfTamriel.esp")
+		_ExcludeBases(lst, _StaffList(0), Game.GetFormFromFile(0x000D99, "AdventurersOfTamriel.esp"), "attendant")
+		_ExcludeBases(lst, _StaffList(1), Game.GetFormFromFile(0x000E2E, "AdventurersOfTamriel.esp"), "examiner")
 	EndIf
-	If exm && !lst.HasForm(exm)
-		lst.AddForm(exm)
-		Debug.Trace("[AoT] Real Names: examiner base added to RealNamesNonUniqueNoRename")
+	; Fase 19 etapa 23 (D865): the nine guild master bases, AoT_GuildMaster* (000094F to 0000957). They carry Unique, but their
+	; template is an adventurer of Skyrim.esm (traits), and the other mod names what it finds below the Unique test
+	If Game.IsPluginInstalled("AdventurersOfTamriel_Missions.esp")
+		Int m = 0
+		While m < 9
+			_ExcludeBases(lst, None, Game.GetFormFromFile(0x00094F + m, "AdventurersOfTamriel_Missions.esp"), "master")
+			m += 1
+		EndWhile
 	EndIf
+EndFunction
+
+Function _ExcludeBases(FormList akTo, FormList akBases, Form akFallback, String asWho) Global
+	{Puts each base of akBases (or akFallback, without the list) on akTo.}
+	Int n = 1
+	If akBases
+		n = akBases.GetSize()
+	EndIf
+	Int k = 0
+	While k < n
+		Form b = akFallback
+		If akBases
+			b = akBases.GetAt(k)
+		EndIf
+		If b && !akTo.HasForm(b)
+			akTo.AddForm(b)
+			Debug.Trace("[AoT] Real Names: " + asWho + " base " + b + " added to RealNamesNonUniqueNoRename")
+		EndIf
+		k += 1
+	EndWhile
+EndFunction
+
+FormList Function _StaffList(Int aiRole) Global
+	{Fase 19 etapa 15 (D693): the FormList of the bases of a role (0 attendant, 1 examiner), aot_staff_lists in halls.json.}
+	Int id = JsonUtil.IntListGet(AoT_Attendant.HallsPath(), "aot_staff_lists", aiRole)
+	If id <= 0
+		Return None
+	EndIf
+	Return Game.GetFormFromFile(id, "AdventurersOfTamriel.esp") as FormList
+EndFunction
+
+ActorBase Function StaffBase(Int aiHall, Int aiRole, Int aiFallback) Global
+	{Fase 19 etapa 15 (D690, D693): the base of a role (0 attendant, 1 examiner) in a hall, by the hall's style:
+	aot_hall_staff_<hall> in halls.json. Without the key, today's base (aiFallback).}
+	Int id = JsonUtil.IntListGet(AoT_Attendant.HallsPath(), "aot_hall_staff_" + aiHall, aiRole)
+	If id <= 0
+		id = aiFallback
+	EndIf
+	Return Game.GetFormFromFile(id, "AdventurersOfTamriel.esp") as ActorBase
+EndFunction
+
+Function RetireOld(Int aiHall) Global
+	{Fase 19 etapa 15 (D694): the refs of today's base that a hall's style replaced (aot_hall_retired_<hall> in halls.json)
+	leave an old save: Disable, one frame, Delete. The plugin marks them Initially Disabled, so a new game starts without
+	them and this finds them disabled. Never while the player is in a conversation: the retirement waits for the next
+	tick after the Dialogue Menu closes, and the wait is logged once. Nothing the guild keeps lives on these refs
+	(membership, rank, points, contracts are on None, the quest or the player); the StorageUtil key of the hall moves
+	to the new ref in WatchNpc.}
+	String path = AoT_Attendant.HallsPath()
+	String rkey = "aot_hall_retired_" + aiHall
+	Int n = JsonUtil.IntListCount(path, rkey)
+	If n <= 0
+		Return
+	EndIf
+	String plug = JsonUtil.GetStringValue(path, "aot_hall_plugin_" + aiHall, "")
+	If plug == "" || !Game.IsPluginInstalled(plug)
+		Return
+	EndIf
+	String hold = JsonUtil.StringListGet(path, "aot_hall_holds", aiHall)
+	Int k = 0
+	While k < n
+		Actor old = Game.GetFormFromFile(JsonUtil.IntListGet(path, rkey, k), plug) as Actor
+		If old && !old.IsDisabled()
+			If UI.IsMenuOpen("Dialogue Menu")
+				AoT_Attendant.Warn("retirewait" + old, "[AoT] Staff: retirement of " + old + " in " + hold + " waits (dialogue open)")
+				Return
+			EndIf
+			old.Disable()
+			Utility.Wait(0.05)
+			old.Delete()
+			Debug.Trace("[AoT] Staff: retired " + old + " (base " + old.GetActorBase() + ") in " + hold + ", the hall's style is " + JsonUtil.GetStringValue(path, "aot_hall_style_" + aiHall, ""))
+		EndIf
+		k += 1
+	EndWhile
 EndFunction
 
 Function _RestoreName(Actor akRef) Global
@@ -123,6 +206,23 @@ Function _RestoreName(Actor akRef) Global
 	akRef.SetDisplayName(b.GetName(), True)
 	StorageUtil.SetStringValue(akRef, "AoT_RneNameGivenBack", renamed)
 	Debug.Trace("[AoT] Real Names: name '" + renamed + "' given back to '" + b.GetName() + "' on " + akRef)
+EndFunction
+
+Function RestoreMasterNames(Quest akMasters) Global
+	{Fase 19 etapa 23 (D865): the nine masters (aliases 1 to 9 of AoT_GuildMasters) give back a name Real Names - Extended
+	already picked, as the attendant and the examiner do. Called at every load (AoT_GuildMasterPlayerAlias.Setup) and each
+	time a master loads (AoT_GuildMasterAlias.OnLoad). No-op without the other mod.}
+	If !akMasters || !Game.IsPluginInstalled("RealNamesExtended.esp")
+		Return
+	EndIf
+	Int i = 1
+	While i <= 9
+		ReferenceAlias a = akMasters.GetAlias(i) as ReferenceAlias
+		If a
+			_RestoreName(a.GetActorReference())
+		EndIf
+		i += 1
+	EndWhile
 EndFunction
 
 Function RestoreRealNames(Int aiHall) Global
@@ -156,19 +256,202 @@ Function RestoreAllRealNames() Global
 	EndWhile
 EndFunction
 
+Function SwapUniforms() Global
+	{Fase 19 etapa 24 (D917): the staff a save already holds change into the guild uniform, once per save. A new default
+	outfit in a plugin does not reach an actor whose inventory is in the save: the old pieces stay there, worn. Looks at the
+	attendant and the examiner of the nine halls (indexes 5 and 6 of the hall row) and the nine vendors (aliases 1 to 9 of
+	AoT_GuildVendorsQuest). Called at every load (AoT_MCM.OnGameReload) and says how many changed. Without the guilds
+	plugin or the table of halls nothing happens and the save is not marked.}
+	String gplug = "AdventurersOfTamriel_Guilds.esp"
+	String path = AoT_Attendant.HallsPath()
+	Int n = JsonUtil.StringListCount(path, "aot_hall_holds")
+	If n <= 0 || !Game.IsPluginInstalled(gplug) || !(Game.GetFormFromFile(0x00089E, gplug) as Outfit)
+		Return
+	EndIf
+	; D918: AdjustIntValue is one native call, so of two callers at once only one sees 1
+	Bool swap = !(StorageUtil.GetIntValue(None, "aot_uniform_swap", 0) > 0 || StorageUtil.AdjustIntValue(None, "aot_uniform_swap", 1) != 1)
+	; D1043: a second pass, once per save too, for a save the swap of D917 already went through
+	Bool clean = !(StorageUtil.GetIntValue(None, "aot_uniform_clean", 0) > 0 || StorageUtil.AdjustIntValue(None, "aot_uniform_clean", 1) != 1)
+	If !swap && !clean
+		Debug.Trace("[AoT] Uniform: 0 actors changed outfit on this load (done before in this save)")
+		Return
+	EndIf
+	Quest vendors = Game.GetFormFromFile(0x000851, gplug) as Quest
+	Int changed = 0
+	Int dropped = 0
+	Int i = 0
+	While i < n
+		String plug = JsonUtil.GetStringValue(path, "aot_hall_plugin_" + i, "")
+		Actor a = None
+		Actor e = None
+		If plug != "" && Game.IsPluginInstalled(plug)
+			a = Game.GetFormFromFile(JsonUtil.IntListGet(path, "aot_hall_" + i, 5), plug) as Actor
+			e = Game.GetFormFromFile(JsonUtil.IntListGet(path, "aot_hall_" + i, 6), plug) as Actor
+		EndIf
+		Actor v = None
+		If vendors
+			ReferenceAlias va = vendors.GetAlias(i + 1) as ReferenceAlias
+			If va
+				v = va.GetActorReference()
+			EndIf
+		EndIf
+		If swap
+			changed += _SwapUniform(a, 0) + _SwapUniform(e, 1) + _SwapUniform(v, 2)
+		EndIf
+		dropped += _DropOldParts(a, 0) + _DropOldParts(e, 1) + _DropOldParts(v, 2)
+		i += 1
+	EndWhile
+	Debug.Trace("[AoT] Uniform: " + changed + " actors changed outfit on this load, " + dropped + " old pieces taken out (swap=" + swap + " clean=" + clean + ")")
+EndFunction
+
+Function RegisterBoardsForII() Global
+	{Fase 19 etapa S (D1046): Immersive Interactions plays its board animation (idlestudy, then the activation) for a base
+	in its FormList AR_Interact_MissiveBoard (0FDA4E of ImmersiveInteractions.esp); its container entry leaves that list
+	out, so the contracts board, a container, takes the board entry too. Its MCM adds the Missives board the same way,
+	by AddForm. Puts in the contracts board (container 0xDB8), the old board (activator 0xE35) and the ranking board
+	(activator 0x801 of the guilds plugin), when absent. At every load; without Immersive Interactions nothing happens.}
+	If !Game.IsPluginInstalled("ImmersiveInteractions.esp")
+		Return
+	EndIf
+	FormList boards = Game.GetFormFromFile(0x0FDA4E, "ImmersiveInteractions.esp") as FormList
+	If !boards
+		Debug.Trace("[AoT] II: board list 0FDA4E not found, nothing registered")
+		Return
+	EndIf
+	Int added = _AddToList(boards, Game.GetFormFromFile(0x000DB8, "AdventurersOfTamriel.esp"))
+	added += _AddToList(boards, Game.GetFormFromFile(0x000E35, "AdventurersOfTamriel.esp"))
+	If Game.IsPluginInstalled("AdventurersOfTamriel_Guilds.esp")
+		added += _AddToList(boards, Game.GetFormFromFile(0x000801, "AdventurersOfTamriel_Guilds.esp"))
+	EndIf
+	Debug.Trace("[AoT] II: " + added + " guild boards added to the board list on this load, size " + boards.GetSize())
+EndFunction
+
+Int Function _AddToList(FormList akList, Form akForm) Global
+	If !akForm || akList.HasForm(akForm)
+		Return 0
+	EndIf
+	akList.AddForm(akForm)
+	Return 1
+EndFunction
+
+Int Function _OldOutfitId(Int aiRole) Global
+	{The outfit of Skyrim.esm the role wore before the uniform (D917): attendant, examiner, vendor.}
+	If aiRole == 1
+		Return 0x057A2D
+	ElseIf aiRole == 2
+		Return 0x0330B9
+	EndIf
+	Return 0x09D5E0
+EndFunction
+
+Int Function _DropOldParts(Actor akActor, Int aiRole) Global
+	{Fase 19 etapa S (D1043): the pieces of the outfit the role wore before (an armor part of it, not a leveled list) that
+	an actor in the uniform still holds go out of its inventory. SetOutfit took the old body away because the uniform
+	covers that slot, but the examiner's leather bracers stayed worn: the uniform has nothing for the hands. Returns how
+	many pieces went out.}
+	If !akActor
+		Return 0
+	EndIf
+	Outfit uniform = Game.GetFormFromFile(0x00089E + aiRole, "AdventurersOfTamriel_Guilds.esp") as Outfit
+	Outfit old = Game.GetFormFromFile(_OldOutfitId(aiRole), "Skyrim.esm") as Outfit
+	ActorBase base = akActor.GetActorBase()
+	If !uniform || !old || !base || base.GetOutfit() != uniform
+		Return 0
+	EndIf
+	Int out = 0
+	Int k = old.GetNumParts()
+	While k > 0
+		k -= 1
+		Armor piece = old.GetNthPart(k) as Armor
+		If piece
+			Int c = akActor.GetItemCount(piece)
+			If c > 0
+				akActor.RemoveItem(piece, c, True)
+				out += c
+				Debug.Trace("[AoT] Uniform: " + akActor + " role " + aiRole + " old piece " + piece + " x" + c + " taken out, hands now " + akActor.GetWornForm(0x00000008))
+			EndIf
+		EndIf
+	EndWhile
+	Return out
+EndFunction
+
+Int Function _SwapUniform(Actor akActor, Int aiRole) Global
+	{D917: one actor of a role (0 attendant, 1 examiner, 2 vendor). 1 when it was changed. An actor with nothing on the
+	body has no inventory in the save yet and the game dresses it from its base; one already in the uniform, or whose base
+	another mod gave a different outfit, is left alone.
+	SetOutfit does nothing when asked for the outfit the base already has, and it removes the pieces of the base's current
+	outfit only. So the base goes back to the outfit the role wore before (Skyrim.esm), then to the uniform: the second
+	call takes the old pieces out and puts the new ones on.}
+	If !akActor
+		Return 0
+	EndIf
+	String gplug = "AdventurersOfTamriel_Guilds.esp"
+	Form body = Game.GetFormFromFile(0x000898 + aiRole, gplug)
+	Outfit uniform = Game.GetFormFromFile(0x00089E + aiRole, gplug) as Outfit
+	ActorBase base = akActor.GetActorBase()
+	Form worn = akActor.GetWornForm(0x00000004)
+	If !body || !uniform || !base || !worn || worn == body || base.GetOutfit() != uniform
+		Return 0
+	EndIf
+	Int oldId = _OldOutfitId(aiRole)
+	Outfit old = Game.GetFormFromFile(oldId, "Skyrim.esm") as Outfit
+	If !old
+		Debug.Trace("[AoT] Uniform: outfit " + oldId + " of Skyrim.esm not found, " + akActor + " not changed")
+		Return 0
+	EndIf
+	akActor.SetOutfit(old)
+	akActor.SetOutfit(uniform)
+	Debug.Trace("[AoT] Uniform: " + akActor + " role " + aiRole + " wore " + worn + ", now wears " + akActor.GetWornForm(0x00000004))
+	Return 1
+EndFunction
+
 Function EnsureFixtures() Global
 	{Board and examiner of the hall the player is in; no-op elsewhere. Called from the attendant tick.
 	Fase 16 etapa 10 (D117): the examiner is a persistent ACHR of the hall's plugin (index 6 of the hall row), watched.}
 	ExcludeFromRealNames()
 	Int hall = AoT_Exam.HallIndexOfPlayer()
 	If hall < 0
+		If StorageUtil.GetIntValue(None, "aot_staffgap_hall", -1) != -1
+			StorageUtil.SetIntValue(None, "aot_staffgap_hall", -1)
+		EndIf
 		Return
 	EndIf
 	RestoreRealNames(hall)
 	_EnsureBoard(hall)
+	_EnsureRankBoard(hall)
 	If Game.IsPluginInstalled("AdventurersOfTamriel.esp")
-		WatchNpc(hall, 4, 6, Game.GetFormFromFile(0x000E2E, "AdventurersOfTamriel.esp") as ActorBase, "aot_exm_ref_", "Examiner")
+		RetireOld(hall)
+		WatchNpc(hall, 4, 6, StaffBase(hall, 1, 0x000E2E), "aot_exm_ref_", "Examiner")
 	EndIf
+	_LogStaffGap(hall)
+EndFunction
+
+Function _LogStaffGap(Int aiHall) Global
+	{Fase 19 etapa S (D1042): once per entry into a hall, where the attendant and the vendor stand behind the counter and
+	how far apart (the vendor lines of AoT_GuildVendorPlayerAlias go to AoT_Core.Log, off without the debug switch, so
+	round 1 had no position at all). Not marked until both have their 3D: the next tick tries again.}
+	If StorageUtil.GetIntValue(None, "aot_staffgap_hall", -1) == aiHall || !Game.IsPluginInstalled("AdventurersOfTamriel_Guilds.esp")
+		Return
+	EndIf
+	String path = AoT_Attendant.HallsPath()
+	String plug = JsonUtil.GetStringValue(path, "aot_hall_plugin_" + aiHall, "")
+	If plug == "" || !Game.IsPluginInstalled(plug)
+		Return
+	EndIf
+	Actor att = Game.GetFormFromFile(JsonUtil.IntListGet(path, "aot_hall_" + aiHall, 5), plug) as Actor
+	Actor ven = None
+	Quest vendors = Game.GetFormFromFile(0x000851, "AdventurersOfTamriel_Guilds.esp") as Quest
+	If vendors
+		ReferenceAlias va = vendors.GetAlias(aiHall + 1) as ReferenceAlias
+		If va
+			ven = va.GetActorReference()
+		EndIf
+	EndIf
+	If !att || !ven || !att.Is3DLoaded() || !ven.Is3DLoaded()
+		Return
+	EndIf
+	StorageUtil.SetIntValue(None, "aot_staffgap_hall", aiHall)
+	Debug.Trace("[AoT] Hall: staff in hall " + aiHall + ", attendant " + att + " at " + att.GetPositionX() as Int + "," + att.GetPositionY() as Int + ", vendor " + ven + " at " + ven.GetPositionX() as Int + "," + ven.GetPositionY() as Int + ", distance " + att.GetDistance(ven) as Int)
 EndFunction
 
 Bool Function _Created(ObjectReference akRef) Global
@@ -247,7 +530,7 @@ Actor Function WatchNpc(Int aiHall, Int aiSpotIdx, Int aiRefIdx, ActorBase akBas
 	EndIf
 	If stored != mine
 		StorageUtil.SetFormValue(None, refKey, mine)
-		Debug.Trace("[AoT] " + asWho + ": watching the plugin ref " + mine + " in " + hold)
+		Debug.Trace("[AoT] " + asWho + ": watching the plugin ref " + mine + " (base " + akBase + ") in " + hold)
 	EndIf
 	Return mine
 EndFunction
@@ -277,7 +560,7 @@ Function _EnsureBoard(Int aiHall) Global
 		old.Disable()
 		old.Delete()
 		StorageUtil.UnsetFormValue(None, "aot_board_ref_" + hold)
-		Debug.Trace("[AoT-F9] Hall: Fase 8 board removed " + old)
+		Debug.Trace("[AoT] Hall: Fase 8 board removed " + old)
 	EndIf
 	Form ours = Game.GetFormFromFile(0x000DB8, plugin)
 	Form miss = None
@@ -303,9 +586,9 @@ Function _EnsureBoard(Int aiHall) Global
 				ba.RetireOwn(cur)
 			EndIf
 			StorageUtil.SetIntValue(None, "aot_board_epoch", StorageUtil.GetIntValue(None, "aot_board_epoch", 0) + 1)
-			Debug.Trace("[AoT-F16] Hall: one-board save, " + cur + " adopted as the Missives board of " + hold)
+			Debug.Trace("[AoT] Hall: one-board save, " + cur + " adopted as the Missives board of " + hold)
 		Else
-			Debug.Trace("[AoT-F9] Hall: board base changed, replacing " + cur)
+			Debug.Trace("[AoT] Hall: board base changed, replacing " + cur)
 			cur.Disable()
 			cur.Delete()
 		EndIf
@@ -345,6 +628,91 @@ Function _EnsureBoard(Int aiHall) Global
 	EndIf
 EndFunction
 
+Function _EnsureRankBoard(Int aiHall) Global
+	{Fase 19 etapa 10 (D550, D551): the ranking board (ACTI 0x801 of AdventurersOfTamriel_Guilds.esp), one per hall, key
+	aot_rboard_ref_<hold>. Its spot is not a marker of the hall's plugin but the float list aot_hall_rankboard_<n> of the
+	table of halls: x, y, z and the rotation Z in degrees, in the hall cell. Placed at the BoardSpot (index 2) while its
+	3D is loaded, then set on its spot; a ref of the base already in the hall is adopted (one per hall after a reload),
+	any other removed; a ref more than 8 u off goes back. No-op without the guilds plugin, or while the BoardSpot has no
+	3D (D1045: the search starts from it).}
+	String gplug = "AdventurersOfTamriel_Guilds.esp"
+	If !Game.IsPluginInstalled(gplug)
+		Return
+	EndIf
+	String path = AoT_Attendant.HallsPath()
+	String plug = JsonUtil.GetStringValue(path, "aot_hall_plugin_" + aiHall, "")
+	String spotKey = "aot_hall_rankboard_" + aiHall
+	If plug == "" || !Game.IsPluginInstalled(plug) || JsonUtil.FloatListCount(path, spotKey) < 4
+		Return
+	EndIf
+	Float x = JsonUtil.FloatListGet(path, spotKey, 0)
+	Float y = JsonUtil.FloatListGet(path, spotKey, 1)
+	Float z = JsonUtil.FloatListGet(path, spotKey, 2)
+	Float rz = JsonUtil.FloatListGet(path, spotKey, 3)
+	String hold = JsonUtil.StringListGet(path, "aot_hall_holds", aiHall)
+	String refKey = "aot_rboard_ref_" + hold
+	Cell hall = Game.GetFormFromFile(JsonUtil.IntListGet(path, "aot_hall_" + aiHall, 0), plug) as Cell
+	Form base = Game.GetFormFromFile(0x000801, gplug)
+	If !hall || !base
+		Debug.Trace("[AoT] Hall: cell or base missing for " + refKey)
+		Return
+	EndIf
+	ObjectReference spot = Game.GetFormFromFile(JsonUtil.IntListGet(path, "aot_hall_" + aiHall, 2), plug) as ObjectReference
+	If !spot || !spot.Is3DLoaded()
+		Return
+	EndIf
+	ObjectReference cur = StorageUtil.GetFormValue(None, refKey, None) as ObjectReference
+	If cur && (cur.GetParentCell() != hall || cur.GetBaseObject() != base)
+		cur = None
+	EndIf
+	; Fase 19 etapa S (D1045): one native search for the boards of the base near the spot, instead of a walk over every
+	; ref of the cell (some 400 refs, two calls each, measured 13 s between the contracts board and this one). The first
+	; ref of the hall is kept when none is stored; any other is removed, so two callers at once (the two boards of
+	; Dawnstar in a test round of 1.5.0) end with one at the next pass.
+	ObjectReference[] found = PO3_SKSEFunctions.FindAllReferencesOfType(spot, base, 8192.0)
+	Int q = 0
+	While q < found.Length
+		ObjectReference rr = found[q]
+		If rr && rr != cur && rr.GetParentCell() == hall
+			If !cur
+				cur = rr
+			Else
+				Debug.Trace("[AoT] Hall: extra " + refKey + " " + rr + " removed, kept " + cur)
+				rr.Disable()
+				rr.Delete()
+			EndIf
+		EndIf
+		q += 1
+	EndWhile
+	If !cur
+		; placed disabled, set on its spot, then shown: never seen at the BoardSpot
+		cur = spot.PlaceAtMe(base, 1, True, True)
+		If !cur
+			Return
+		EndIf
+		cur.SetPosition(x, y, z)
+		cur.SetAngle(0.0, 0.0, rz)
+		cur.Enable()
+		StorageUtil.SetFormValue(None, refKey, cur)
+		Debug.Trace("[AoT] Hall: placed " + refKey + " " + cur + " at " + cur.GetPositionX() + "," + cur.GetPositionY() + "," + cur.GetPositionZ() + " rz=" + cur.GetAngleZ() + " cellOk=" + (cur.GetParentCell() == hall) + " found=" + found.Length)
+		Return
+	EndIf
+	If StorageUtil.GetFormValue(None, refKey, None) != cur
+		StorageUtil.SetFormValue(None, refKey, cur)
+	EndIf
+	Float dx = cur.GetPositionX() - x
+	Float dy = cur.GetPositionY() - y
+	Float dz = cur.GetPositionZ() - z
+	If dx * dx + dy * dy + dz * dz > 64.0
+		cur.SetPosition(x, y, z)
+		cur.SetAngle(0.0, 0.0, rz)
+		Debug.Trace("[AoT] Hall: " + refKey + " " + cur + " moved to its spot")
+	EndIf
+	If cur.IsDisabled()
+		cur.Enable()
+	EndIf
+EndFunction
+
 ObjectReference Function _PlaceBoard(Int aiHall, String asPlug, Cell akHall, Form akBase, String asKey, Int aiSpotIdx, ObjectReference akCur) Global
 	{Fase 16 etapa 13 (D123): the board of base akBase at the spot of index aiSpotIdx of the hall row, kept under asKey.
 	A ref of the hall more than 8 u off its spot goes to it (the adopted Missives board, D123). A ref out of the hall
@@ -360,7 +728,7 @@ ObjectReference Function _PlaceBoard(Int aiHall, String asPlug, Cell akHall, For
 	If akCur && akCur.GetParentCell() == akHall
 		If spot && akCur.GetDistance(spot) > 8.0
 			akCur.MoveTo(spot)
-			Debug.Trace("[AoT-F16] Hall: " + asKey + " " + akCur + " moved to its spot " + spot)
+			Debug.Trace("[AoT] Hall: " + asKey + " " + akCur + " moved to its spot " + spot)
 		EndIf
 		Return akCur
 	EndIf
@@ -370,7 +738,7 @@ ObjectReference Function _PlaceBoard(Int aiHall, String asPlug, Cell akHall, For
 	ObjectReference r = spot.PlaceAtMe(akBase, 1, True, False)
 	If r
 		StorageUtil.SetFormValue(None, asKey, r)
-		Debug.Trace("[AoT-F9] Hall: placed " + asKey + " " + r + " base=" + akBase)
+		Debug.Trace("[AoT] Hall: placed " + asKey + " " + r + " base=" + akBase)
 	EndIf
 	Return r
 EndFunction

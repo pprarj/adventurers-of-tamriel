@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Adventurers of Tamriel - guild rankings</title>
+<!--
+  The ranking board of the guild halls (Fase 19 etapa 10, D550 to D559). Two tabs: the guilds (place, name, points; the
+  Unregistered marked as the adventurers of no guild) and the adventurers (the names on the board with rank, hold and
+  guild; the player among them when inside, and below the list the player's points and what is missing to reach the
+  last place when outside). Read only: the page shows and closes.
+
+  THE CONTRACT with AoT_RankingBoard.psc: AoTOnRanking (payload in), AoTRankingAction ("ready-..", "esc", "close"),
+  AoTRankingLog ("ack|..", "rows|..", "lang|..", "text|..", "js-error"). Payload lines (AoT_Ranking.psc): r_lang|<code>;
+  g|pos=|name=|pts=|u=|lead= (lead only on the Unregistered, D969); n|pos=|name=|rank=|hold=|guild=|pts=|me=; me|score=|position=|in=|gap=|last=|board=.
+
+  THE HANDSHAKE is the card's: the page announces itself with AoTRankingAction("ready-..") as soon as it loads and again
+  after every payload; Papyrus asks for the focus only after that. Esc and the close button close the page; Tab and the
+  two tab labels switch the tab.
+
+  Written for the engines of Lodestone's WebUI bridge, Prisma UI and Magelight UI: ES5 only, className only, no
+  external request. The finish is the card's: flat paper #dcc590, one brown ink, Cinzel for the titles.
+-->
+<style>
+  /* Cinzel draws Latin (latin + latin-ext); Cormorant SC fills Cyrillic in the same family (D770). */
+  @font-face { font-family: "AoT Cinzel"; font-weight: 500; src: url("fonts/cinzel-latin-500-normal.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+  @font-face { font-family: "AoT Cinzel"; font-weight: 500; src: url("fonts/cinzel-latin-ext-500-normal.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+  @font-face { font-family: "AoT Cinzel"; font-weight: 500; src: url("fonts/cormorant-sc-cyrillic-500-normal.woff2") format("woff2"); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+  @font-face { font-family: "AoT Cinzel"; font-weight: 700; src: url("fonts/cinzel-latin-700-normal.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+  @font-face { font-family: "AoT Cinzel"; font-weight: 700; src: url("fonts/cinzel-latin-ext-700-normal.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+  @font-face { font-family: "AoT Cinzel"; font-weight: 700; src: url("fonts/cormorant-sc-cyrillic-700-normal.woff2") format("woff2"); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+  html, body { margin:0; padding:0; width:100%; height:100%; overflow:hidden; background:transparent; color:#4a3220; font-family:Georgia, "Times New Roman", serif; }
+  #shade { position:absolute; left:0; top:0; right:0; bottom:0; background:rgba(0,0,0,0.6); }
+  #stagebox { position:absolute; left:50%; top:50%; width:900px; height:600px; margin-left:-450px; margin-top:-300px; opacity:0; }
+  #stagebox.ready { opacity:1; }
+  .cin { font-family:"AoT Cinzel", Georgia, serif; }
+  .abs { position:absolute; }
+  #sheet { position:absolute; left:0; top:0; width:900px; height:600px; box-sizing:border-box; background:#dcc590; border:1px solid #4a3220; outline:3px double #4a3220; outline-offset:-9px; }
+  #rtitle { left:40px; right:40px; white-space:nowrap; overflow:hidden; top:28px; text-align:center; font-size:24px; font-weight:700; letter-spacing:3px; }
+  #rsub { left:40px; right:40px; white-space:nowrap; overflow:hidden; top:60px; text-align:center; font-size:14px; font-style:italic; }
+  .rule2 { position:absolute; height:3px; border-top:1px solid #4a3220; border-bottom:1px solid #4a3220; }
+
+  #tabs { left:50px; right:50px; top:98px; white-space:nowrap; text-align:center; }
+  .tab { display:inline-block; max-width:330px; overflow:hidden; text-overflow:ellipsis; vertical-align:top; margin:0 8px; padding:6px 20px; border:1px solid #4a3220; background:#dcc590; color:#4a3220; font-size:14px; letter-spacing:2px; cursor:pointer; }
+  .tab.sel { background:#4a3220; color:#dcc590; cursor:default; }
+
+  #list { left:50px; right:50px; top:146px; height:362px; overflow:hidden; }
+  table { width:100%; border-collapse:collapse; table-layout:fixed; }
+  th { font-family:"AoT Cinzel", Georgia, serif; font-weight:500; font-size:12px; letter-spacing:2px; text-align:left; padding:0 6px 4px 6px; border-bottom:1px solid #4a3220; white-space:nowrap; overflow:hidden; }
+  td { font-size:15px; height:21px; padding:0 6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; border-bottom:1px solid rgba(74,50,32,0.18); }
+  .num { text-align:right; }
+  .pos { width:44px; }
+  .pts { width:90px; }
+  .rk { width:56px; text-align:center; }
+  tr.unreg td { font-style:italic; color:#6b4f35; }
+  tr.unreg td .lead { margin-left:8px; font-size:11px; }
+  tr.unreg td .tag { font-style:normal; font-family:"AoT Cinzel", Georgia, serif; font-size:10px; letter-spacing:1px; margin-left:8px; padding:0 5px; border:1px solid #6b4f35; }
+  tr.me td { color:#8e1e17; font-weight:bold; background:rgba(142,30,23,0.08); }
+  .none { opacity:0.55; }
+  #empty { left:50px; right:50px; top:220px; text-align:center; font-size:15px; font-style:italic; display:none; }
+
+  #foot { left:50px; right:250px; top:520px; height:40px; overflow:hidden; font-size:14px; line-height:20px; }
+  #foot.out { color:#8e1e17; }
+  #bclose { right:50px; top:524px; display:inline-block; max-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:7px 20px; border:1px solid #4a3220; background:#4a3220; color:#dcc590; font-size:13px; letter-spacing:2px; cursor:pointer; }
+</style>
+</head>
+<body>
+<div id="shade"></div>
+<div id="stagebox">
+  <div id="sheet">
+    <div id="rtitle" class="abs cin" data-t="rank.title"></div>
+    <div id="rsub" class="abs" data-t="rank.subtitle"></div>
+    <div class="rule2" style="left:40px;right:40px;top:86px"></div>
+    <div id="tabs" class="abs"><span id="tguilds" class="tab cin" data-t="rank.tab.guilds"></span><span id="tnames" class="tab cin" data-t="rank.tab.names"></span></div>
+    <div id="list" class="abs"></div>
+    <div id="empty" class="abs"></div>
+    <div id="foot" class="abs"></div>
+    <span id="bclose" class="abs cin" data-t="rank.close"></span>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // The English of the page: every text it draws, by key. lang/ENGLISH.css holds the same pairs for the translator.
+  var EN = {
+    "rank.title": "GUILD RANKINGS",
+    "rank.subtitle": "The standing of the guilds and of the adventurers of Skyrim",
+    "rank.tab.guilds": "GUILDS",
+    "rank.tab.names": "ADVENTURERS",
+    "rank.col.pos": "#",
+    "rank.col.guild": "GUILD",
+    "rank.col.name": "NAME",
+    "rank.col.rank": "RANK",
+    "rank.col.hold": "HOLD",
+    "rank.col.points": "POINTS",
+    "rank.unregistered": "Unregistered",
+    "rank.unregistered.tag": "NO GUILD",
+    "rank.unregistered.leader": "led by {name}",
+    "rank.noguild": "none",
+    "rank.you": "{name} (you)",
+    "rank.empty.guilds": "No guild on the board yet.",
+    "rank.empty.names": "No adventurer on the board yet.",
+    "rank.foot.guilds": "The board is counted every few days, when you enter a guild hall.",
+    "rank.foot.in": "You are in place {position} with {score} ranking points.",
+    "rank.foot.out": "You have {score} ranking points. The last place of the board has {last}: {gap} more to enter it.",
+    "rank.close": "CLOSE",
+    "hold.whiterun": "Whiterun",
+    "hold.markarth": "The Reach",
+    "hold.windhelm": "Eastmarch",
+    "hold.dawnstar": "The Pale",
+    "hold.riften": "The Rift",
+    "hold.winterhold": "Winterhold",
+    "hold.morthal": "Hjaalmarch",
+    "hold.solitude": "Haafingar",
+    "hold.falkreath": "Falkreath"
+  };
+
+  var G = [], N = [], ME = {};
+  var tab = "guilds";
+  var busy = false;    // a close was sent: nothing more until the next payload
+  var shown = false;   // a payload was drawn
+
+  function resolve(name) {
+    if (typeof window[name] === "function") { return { fn: window[name], via: "direct" }; }
+    var ns = window.Lodestone;
+    if (ns && typeof ns[name] === "function") { return { fn: ns[name], via: "lodestone" }; }
+    return null;
+  }
+  function send(name, arg) {
+    var r = resolve(name);
+    if (r === null) { return false; }
+    r.fn(arg === undefined || arg === null ? "" : String(arg));
+    return true;
+  }
+  function byId(id) { return document.getElementById(id); }
+  // "g|pos=1|name=..|pts=.." -> { kind: "g", pos: "1", name: "..", pts: ".." }
+  function fields(ln) {
+    var parts = ln.split("|"), out = { kind: parts[0].toLowerCase() };
+    for (var i = 1; i < parts.length; i++) {
+      var cut = parts[i].indexOf("=");
+      if (cut > 0) { out[parts[i].substring(0, cut).toLowerCase()] = parts[i].substring(cut + 1); }
+      else if (i === 1) { out.value = parts[i]; }
+    }
+    return out;
+  }
+  function parse(payload) {
+    var d = { lang: undefined, g: [], n: [], me: {} };
+    var lines = String(payload === undefined ? "" : payload).split("\n");
+    for (var i = 0; i < lines.length; i++) {
+      var ln = lines[i].replace(/[ \t\r]+$/, "");
+      if (ln === "" || ln.indexOf("|") < 0) { continue; }
+      var f = fields(ln);
+      if (f.kind === "r_lang") { d.lang = ln.substring(ln.indexOf("|") + 1); }
+      else if (f.kind === "g") { d.g.push(f); }
+      else if (f.kind === "n") { d.n.push(f); }
+      else if (f.kind === "me") { d.me = f; }
+    }
+    return d;
+  }
+  // ------------------------------------------------------------------- language (D610 to D612, D630; as the card)
+  var LANG_MS = 1500;
+  var D = {}, langCode = "", langState = "none", langBusy = false, langCount = "", waiting = [], langLink = null;
+  function marks(text) { var m = String(text).match(/\{[a-z]+\}/g); return m === null ? "" : m.sort().join(""); }
+  function has(key) { return EN.hasOwnProperty(key); }
+  function raw(key) { return D.hasOwnProperty(key) ? D[key] : (has(key) ? EN[key] : ""); }
+  function tx(key, args) {
+    return raw(key).replace(/\{([a-z]+)\}/g, function (m, k) { return args && args.hasOwnProperty(k) ? String(args[k]) : m; });
+  }
+  function applyStatic() {
+    var list = document.querySelectorAll("[data-t]");
+    for (var i = 0; i < list.length; i++) { list[i].textContent = raw(list[i].getAttribute("data-t")); }
+  }
+  function fromCode(n) {
+    if (n < 0x10000) { return String.fromCharCode(n); }
+    n -= 0x10000;
+    return String.fromCharCode(0xD800 + (n >> 10), 0xDC00 + (n & 0x3FF));
+  }
+  function cssText(value) {
+    var v = String(value).replace(/^\s+|\s+$/g, ""), m;
+    if (v === "") { return ""; }
+    m = /^"((?:[^"\\\n]|\\[\s\S])*)"$/.exec(v) || /^'((?:[^'\\\n]|\\[\s\S])*)'$/.exec(v);
+    if (m === null) { return null; }
+    return m[1].replace(/\\([0-9a-fA-F]{1,6})[ \t\n]?|\\\n|\\([\s\S])/g, function (all, hex, ch) {
+      if (hex) {
+        var n = parseInt(hex, 16);
+        return n > 0 && n <= 0x10FFFF && (n < 0xD800 || n > 0xDFFF) ? fromCode(n) : "\uFFFD";
+      }
+      return ch === undefined ? "" : ch;
+    });
+  }
+  function takeStrings() {
+    var cs = window.getComputedStyle(document.documentElement), ok = 0, bad = 0, missing = 0, k, v;
+    D = {};
+    for (k in EN) {
+      if (!has(k)) { continue; }
+      v = cssText(cs.getPropertyValue("--" + k.replace(/\./g, "-")));
+      if (v === "") { missing += 1; continue; }
+      if (v === null || marks(v) !== marks(EN[k])) { bad += 1; continue; }
+      D[k] = v; ok += 1;
+    }
+    langCount = "|keys=" + ok + "|missing=" + missing + "|bad=" + bad;
+    return ok;
+  }
+  function dropLink() {
+    if (langLink !== null && langLink.parentNode) { langLink.parentNode.removeChild(langLink); }
+    langLink = null;
+  }
+  function logLang() { send("AoTRankingLog", "lang|" + (langCode === "" ? "EN" : langCode) + "|" + langState + langCount); }
+  function setLang(value, then) {
+    var code = String(value).toUpperCase(), over = false;
+    if (!/^[A-Z][A-Z0-9_\-]{0,31}$/.test(code)) { code = ""; }
+    if (code === langCode) { then(); return; }
+    langCode = code; langCount = ""; D = {};
+    dropLink();
+    if (code === "") { langState = "none"; applyStatic(); then(); return; }
+    langState = "loading"; langBusy = true;
+    function end(state) {
+      if (langCode !== code) { return; }
+      langState = state; applyStatic();
+      if (over) { draw(); logLang(); return; }   // the file came after the wait
+      over = true; langBusy = false;
+      then();
+      while (!langBusy && waiting.length) { waiting.shift()(); }
+    }
+    var l = document.createElement("link");
+    l.rel = "stylesheet";
+    l.onload = function () {
+      if (langLink !== l) { return; }
+      try { end(takeStrings() > 0 ? "ok" : "broken"); } catch (err) { D = {}; end("broken"); }
+    };
+    l.onerror = function () { if (langLink === l) { end("absent"); } };
+    l.href = "lang/" + code + ".css";
+    langLink = l;
+    document.getElementsByTagName("head")[0].appendChild(l);
+    window.setTimeout(function () { if (!over) { end("timeout"); } }, LANG_MS);
+  }
+  // ------------------------------------------------------------------- fitting (as the card, D613)
+  var fitOver = [], fitCut = [], lastFits = "none";
+  function fitsIn(e, tall) { return e.scrollWidth <= e.clientWidth + 1 && (!tall || e.scrollHeight <= e.clientHeight + 2); }
+  function nameOf(e) { return e.id || e.getAttribute("data-t") || e.className || e.tagName; }
+  function cutText(e, tall) {
+    var full = e.textContent, lo = 0, hi = full.length, mid;
+    while (lo < hi) {
+      mid = Math.ceil((lo + hi) / 2);
+      e.textContent = full.substring(0, mid).replace(/[ ,.]+$/, "") + "...";
+      if (fitsIn(e, tall)) { lo = mid; } else { hi = mid - 1; }
+    }
+    e.textContent = full.substring(0, lo).replace(/[ ,.]+$/, "") + "...";
+    e.title = full;
+    fitCut.push(nameOf(e));
+  }
+  function fitText(e, max, min, tall) {
+    var size = max;
+    e.title = ""; e.style.fontSize = size + "px";
+    while (size > min && !fitsIn(e, tall)) { size -= 0.5; e.style.fontSize = size + "px"; }
+    if (!fitsIn(e, tall) && e.children.length === 0) { cutText(e, tall); }
+    if (!fitsIn(e, tall)) { fitOver.push(nameOf(e)); }
+  }
+  function fitAll(selector, max, min, tall) {
+    var list = document.querySelectorAll(selector);
+    for (var i = 0; i < list.length; i++) { fitText(list[i], max, min, tall); }
+  }
+  function fitLabels() {
+    fitOver = []; fitCut = [];
+    fitAll("#rtitle", 24, 14); fitAll("#rsub", 14, 10); fitAll(".tab", 14, 10); fitAll("th", 12, 9);
+    fitAll("#foot", 14, 10, true); fitAll("#bclose", 13, 10);
+    var line = fitOver.join(",") + "|" + fitCut.join(",");
+    if (line !== lastFits) { lastFits = line; send("AoTRankingLog", "text|over=" + fitOver.join(",") + "|cut=" + fitCut.join(",")); }
+  }
+  if (document.fonts && document.fonts.ready) { document.fonts.ready.then(function () { if (shown) { lastFits = "none"; fitLabels(); } }); }
+  function fit() {
+    var w = window.innerWidth || 940, h = window.innerHeight || 640;
+    var s = Math.min(w / 940, h / 640, 1.5);
+    var t = "scale(" + s + ")", c = byId("stagebox");
+    c.style.webkitTransform = t; c.style.transform = t;
+  }
+  // ------------------------------------------------------------------- drawing
+  function esc(t) {
+    return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  function int(v) { var n = parseInt(v, 10); return isNaN(n) ? 0 : n; }
+  function holdName(h) {
+    var k = "hold." + String(h).toLowerCase();
+    return has(k) ? tx(k) : String(h);
+  }
+  function head(cols) {
+    var s = "<tr>";
+    for (var i = 0; i < cols.length; i++) { s += "<th class=\"" + cols[i][1] + "\">" + esc(tx(cols[i][0])) + "</th>"; }
+    return s + "</tr>";
+  }
+  function drawGuilds() {
+    var s = "<table>" + head([["rank.col.pos", "pos num"], ["rank.col.guild", ""], ["rank.col.points", "pts num"]]);
+    for (var i = 0; i < G.length; i++) {
+      var g = G[i], u = g.u === "1";
+      var name = u ? esc(tx("rank.unregistered")) + "<span class=\"tag\">" + esc(tx("rank.unregistered.tag")) + "</span>" : esc(g.name);
+      // D969: the leader of the Unregistered, by the end of the main quest
+      if (u && g.lead) { name += "<span class=\"lead\">" + esc(tx("rank.unregistered.leader", { name: g.lead })) + "</span>"; }
+      // D566: the player's own guild stands out as the player does among the names (tr.me)
+      s += "<tr" + (u ? " class=\"unreg\"" : (g.me === "1" ? " class=\"me\"" : "")) + "><td class=\"num\">" + int(g.pos) + "</td><td>" + name + "</td><td class=\"num\">" + int(g.pts) + "</td></tr>";
+    }
+    byId("list").innerHTML = s + "</table>";
+    byId("empty").textContent = tx("rank.empty.guilds");
+    byId("empty").style.display = G.length === 0 ? "block" : "none";
+    byId("foot").className = "abs";
+    byId("foot").textContent = tx("rank.foot.guilds");
+  }
+  function drawNames() {
+    var s = "<table>" + head([["rank.col.pos", "pos num"], ["rank.col.name", ""], ["rank.col.rank", "rk"], ["rank.col.hold", ""], ["rank.col.guild", ""], ["rank.col.points", "pts num"]]);
+    for (var i = 0; i < N.length; i++) {
+      var n = N[i], me = n.me === "1";
+      var name = me ? tx("rank.you", { name: n.name }) : n.name;
+      var hold = n.hold ? esc(holdName(n.hold)) : "<span class=\"none\">-</span>";
+      var guild = n.guild ? esc(n.guild) : "<span class=\"none\">" + esc(tx("rank.noguild")) + "</span>";
+      var rank = n.rank ? esc(n.rank) : "<span class=\"none\">-</span>";
+      s += "<tr" + (me ? " class=\"me\"" : "") + "><td class=\"num\">" + int(n.pos) + "</td><td>" + esc(name) + "</td><td class=\"rk\">" + rank +
+        "</td><td>" + hold + "</td><td>" + guild + "</td><td class=\"num\">" + int(n.pts) + "</td></tr>";
+    }
+    byId("list").innerHTML = s + "</table>";
+    byId("empty").textContent = tx("rank.empty.names");
+    byId("empty").style.display = N.length === 0 ? "block" : "none";
+    var inside = ME["in"] === "1";
+    byId("foot").className = "abs" + (inside ? "" : " out");
+    byId("foot").textContent = inside ? tx("rank.foot.in", { position: int(ME.position), score: int(ME.score) })
+      : tx("rank.foot.out", { score: int(ME.score), last: int(ME.last), gap: int(ME.gap) });
+  }
+  function draw() {
+    applyStatic();
+    byId("tguilds").className = "tab cin" + (tab === "guilds" ? " sel" : "");
+    byId("tnames").className = "tab cin" + (tab === "names" ? " sel" : "");
+    if (tab === "guilds") { drawGuilds(); } else { drawNames(); }
+    fitLabels();
+  }
+  function setTab(t) {
+    if (t === tab) { return; }
+    tab = t; draw();
+    send("AoTRankingLog", "tab|" + tab);
+  }
+  byId("tguilds").onclick = function () { setTab("guilds"); };
+  byId("tnames").onclick = function () { setTab("names"); };
+  function closeBy(word) {
+    if (busy) { return; }
+    busy = true;
+    send("AoTRankingAction", word);
+  }
+  byId("bclose").onclick = function () { closeBy("close"); };
+
+  // D631: what Papyrus calls never throws back into the engine
+  window.AoTOnRanking = function (payload) {
+    try {
+      if (langBusy) { waiting.push(function () { onPayload(payload); }); return; }
+      onPayload(payload);
+    } catch (err) {
+      later("js-error: " + err.message + " in AoTOnRanking");
+    }
+  };
+  function onPayload(payload) {
+    var d = parse(payload);
+    if (d.lang === undefined) { render(payload, d); return; }
+    setLang(d.lang, function () { render(payload, d); logLang(); });
+  }
+  function render(payload, d) {
+    try {
+      G = d.g; N = d.n; ME = d.me;
+      var mine = 0;
+      for (var i = 0; i < N.length; i++) { if (N[i].me === "1") { mine = 1; } }
+      busy = false; shown = true; tab = "guilds";
+      fit(); draw();
+      byId("stagebox").className = "ready";
+      var back = resolve("AoTRankingAction");
+      if (back !== null) { back.fn("ready-" + back.via); }
+      send("AoTRankingLog", "ack|" + String(payload).split("\n").length + "|" + String(payload).length);
+      send("AoTRankingLog", "rows|guilds=" + G.length + "|names=" + N.length + "|me=" + mine + "|in=" + (ME["in"] === "1" ? 1 : 0));
+    } catch (err) {
+      byId("stagebox").className = "";
+      send("AoTRankingLog", "render error: " + err.message);
+    }
+  }
+
+  function later(text) { window.setTimeout(function () { send("AoTRankingLog", text); }, 0); }
+  window.onerror = function (message, source, line) { later("js-error: " + message + " at " + line); return true; };
+  window.onresize = fit;
+  // Esc closes the page (AoT_RankingBoard.psc listens to Esc too); Tab switches the tab.
+  document.onkeydown = function (ev) {
+    var e = ev || window.event;
+    if (e.keyCode === 27) { closeBy("esc"); return; }
+    if (e.keyCode === 9) {
+      if (e.preventDefault) { e.preventDefault(); }
+      if (!busy && shown) { setTab(tab === "guilds" ? "names" : "guilds"); }
+      return false;
+    }
+  };
+  var tries = 0;
+  function announce() {
+    var r = resolve("AoTRankingAction");
+    if (r !== null) { r.fn("ready-" + r.via); return; }
+    tries += 1;
+    if (tries < 50) { window.setTimeout(announce, 100); }
+  }
+  applyStatic();
+  fit();
+  announce();
+}());
+</script>
+</body>
+</html>

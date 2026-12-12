@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Adventurers of Tamriel - found a guild</title>
+<!--
+  The page that names the player's own guild (Fase 19 etapa 11, D560 to D569). A text field for a name of the
+  player's own, and the fixed list of names of the guild book to click: without Media Keys Fix no key reaches a Prisma
+  or Magelight page (the mouse does), so the list always works. Nothing is paid here: AoT_PlayerGuild.psc writes the
+  guild and takes the gold only after a name comes back.
+
+  THE CONTRACT with AoT_PlayerGuild.psc: AoTOnGuildName (payload in), AoTGuildNameAction ("ready-..", "esc", "close",
+  "name|<text>", "pick|<index>"), AoTGuildNameLog ("ack|..", "lang|..", "text|..", "js-error"). Payload lines:
+  r_lang|<code>; max|<letters>; price|<gold>; members|<now>|<cap>; name|<index>|<text>, one per name of the list.
+  A payload of the one line bad|1 says the typed name was refused: the page shows why and stays open.
+
+  THE HANDSHAKE is the card's: the page announces itself with AoTGuildNameAction("ready-..") as soon as it loads and
+  again after every full payload; Papyrus asks for the focus only after that. Esc and the close button close the page.
+
+  Written for the engines of Lodestone's WebUI bridge, Prisma UI and Magelight UI: ES5 only, className only, no
+  external request. The finish is the ranking board's: flat paper #dcc590, one brown ink, Cinzel for the titles.
+-->
+<style>
+  /* Cinzel draws Latin (latin + latin-ext); Cormorant SC fills Cyrillic in the same family (D770). */
+  @font-face { font-family: "AoT Cinzel"; font-weight: 500; src: url("fonts/cinzel-latin-500-normal.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+  @font-face { font-family: "AoT Cinzel"; font-weight: 500; src: url("fonts/cinzel-latin-ext-500-normal.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+  @font-face { font-family: "AoT Cinzel"; font-weight: 500; src: url("fonts/cormorant-sc-cyrillic-500-normal.woff2") format("woff2"); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+  @font-face { font-family: "AoT Cinzel"; font-weight: 700; src: url("fonts/cinzel-latin-700-normal.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+  @font-face { font-family: "AoT Cinzel"; font-weight: 700; src: url("fonts/cinzel-latin-ext-700-normal.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+  @font-face { font-family: "AoT Cinzel"; font-weight: 700; src: url("fonts/cormorant-sc-cyrillic-700-normal.woff2") format("woff2"); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+  html, body { margin:0; padding:0; width:100%; height:100%; overflow:hidden; background:transparent; color:#4a3220; font-family:Georgia, "Times New Roman", serif; }
+  #shade { position:absolute; left:0; top:0; right:0; bottom:0; background:rgba(0,0,0,0.6); }
+  #stagebox { position:absolute; left:50%; top:50%; width:700px; height:560px; margin-left:-350px; margin-top:-280px; opacity:0; }
+  #stagebox.ready { opacity:1; }
+  .cin { font-family:"AoT Cinzel", Georgia, serif; }
+  .abs { position:absolute; }
+  #sheet { position:absolute; left:0; top:0; width:700px; height:560px; box-sizing:border-box; background:#dcc590; border:1px solid #4a3220; outline:3px double #4a3220; outline-offset:-9px; }
+  #gtitle { left:40px; right:40px; white-space:nowrap; overflow:hidden; top:28px; text-align:center; font-size:24px; font-weight:700; letter-spacing:3px; }
+  #gsub { left:40px; right:40px; top:62px; height:40px; overflow:hidden; text-align:center; font-size:14px; line-height:20px; font-style:italic; }
+  .rule2 { position:absolute; height:3px; border-top:1px solid #4a3220; border-bottom:1px solid #4a3220; }
+
+  #flabel { left:50px; top:122px; width:120px; white-space:nowrap; overflow:hidden; font-size:12px; letter-spacing:2px; }
+  #field { left:50px; top:142px; width:420px; height:30px; box-sizing:border-box; padding:3px 8px; border:1px solid #4a3220; background:#ead9ad; color:#4a3220; font-family:Georgia, "Times New Roman", serif; font-size:16px; outline:none; }
+  #bfound { left:486px; top:142px; width:164px; height:30px; box-sizing:border-box; line-height:28px; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; border:1px solid #4a3220; background:#4a3220; color:#dcc590; font-size:13px; letter-spacing:2px; cursor:pointer; }
+  #bfound.off { opacity:0.45; cursor:default; }
+  #bad { left:50px; right:50px; top:178px; height:20px; overflow:hidden; font-size:13px; line-height:20px; color:#8e1e17; display:none; }
+
+  #plabel { left:50px; top:206px; right:50px; white-space:nowrap; overflow:hidden; font-size:12px; letter-spacing:2px; border-bottom:1px solid #4a3220; padding-bottom:4px; }
+  /* D1057: two columns. #names is 598px wide (the sheet's 1px borders count: 700 - 2 - 100), so two names of 296px
+     (292 + 4 margin = 592) sit side by side; seven rows of 30px fit the 218px. A longer list of the data scrolls. */
+  #names { left:50px; right:50px; top:232px; height:218px; overflow-x:hidden; overflow-y:auto; }
+  .nm { display:inline-block; box-sizing:border-box; width:292px; height:26px; margin:0 4px 4px 0; padding:0 8px; line-height:24px; vertical-align:top; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; border:1px solid rgba(74,50,32,0.35); font-size:15px; cursor:pointer; }
+  .nm:hover { background:#4a3220; color:#dcc590; }
+
+  #foot { left:50px; right:250px; top:470px; height:60px; overflow:hidden; font-size:14px; line-height:20px; }
+  #bclose { right:50px; top:478px; display:inline-block; max-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:7px 20px; border:1px solid #4a3220; background:#4a3220; color:#dcc590; font-size:13px; letter-spacing:2px; cursor:pointer; }
+</style>
+</head>
+<body>
+<div id="shade"></div>
+<div id="stagebox">
+  <div id="sheet">
+    <div id="gtitle" class="abs cin" data-t="gname.title"></div>
+    <div id="gsub" class="abs" data-t="gname.subtitle"></div>
+    <div class="rule2" style="left:40px;right:40px;top:108px"></div>
+    <div id="flabel" class="abs cin" data-t="gname.field"></div>
+    <input id="field" class="abs" type="text" maxlength="32" autocomplete="off" spellcheck="false">
+    <span id="bfound" class="abs cin off" data-t="gname.found"></span>
+    <div id="bad" class="abs"></div>
+    <div id="plabel" class="abs cin" data-t="gname.pick"></div>
+    <div id="names" class="abs"></div>
+    <div id="foot" class="abs"></div>
+    <span id="bclose" class="abs cin" data-t="gname.close"></span>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // The English of the page: every text it draws, by key. lang/ENGLISH.css holds the same pairs for the translator.
+  var EN = {
+    "gname.title": "FOUND A GUILD",
+    "gname.subtitle": "Write the name of your guild, or pick one of the names of the guild book.",
+    "gname.field": "NAME",
+    "gname.found": "FOUND",
+    "gname.pick": "OR PICK A NAME",
+    "gname.bad": "That name can't be written in the book: letters, numbers and spaces, at most {max}.",
+    "gname.foot": "Founding costs {price} gold. {members} of {cap} members join now.",
+    "gname.close": "CLOSE"
+  };
+
+  var MAX = 32, PRICE = "", NOW = "", CAP = "", NAMES = [];
+  var busy = false;    // a word was sent: nothing more until the next payload
+  var shown = false;   // a payload was drawn
+  var badShown = false;
+
+  function resolve(name) {
+    if (typeof window[name] === "function") { return { fn: window[name], via: "direct" }; }
+    var ns = window.Lodestone;
+    if (ns && typeof ns[name] === "function") { return { fn: ns[name], via: "lodestone" }; }
+    return null;
+  }
+  function send(name, arg) {
+    var r = resolve(name);
+    if (r === null) { return false; }
+    r.fn(arg === undefined || arg === null ? "" : String(arg));
+    return true;
+  }
+  function byId(id) { return document.getElementById(id); }
+  function parse(payload) {
+    var d = { lang: undefined, names: [], bad: false, full: false };
+    var lines = String(payload === undefined ? "" : payload).split("\n");
+    for (var i = 0; i < lines.length; i++) {
+      var ln = lines[i].replace(/[ \t\r]+$/, "");
+      if (ln === "" || ln.indexOf("|") < 0) { continue; }
+      var p = ln.split("|"), kind = p[0];
+      if (kind === "r_lang") { d.lang = ln.substring(ln.indexOf("|") + 1); d.full = true; }
+      else if (kind === "max") { d.max = parseInt(p[1], 10); d.full = true; }
+      else if (kind === "price") { d.price = p[1]; }
+      else if (kind === "members") { d.now = p[1]; d.cap = p[2]; }
+      else if (kind === "name" && p.length >= 3) { d.names.push({ i: p[1], text: p.slice(2).join("|") }); }
+      else if (kind === "bad") { d.bad = true; }
+    }
+    return d;
+  }
+  // ------------------------------------------------------------------- language (D610 to D612, D630; as the card)
+  var LANG_MS = 1500;
+  var D = {}, langCode = "", langState = "none", langBusy = false, langCount = "", waiting = [], langLink = null;
+  function marks(text) { var m = String(text).match(/\{[a-z]+\}/g); return m === null ? "" : m.sort().join(""); }
+  function has(key) { return EN.hasOwnProperty(key); }
+  function raw(key) { return D.hasOwnProperty(key) ? D[key] : (has(key) ? EN[key] : ""); }
+  function tx(key, args) {
+    return raw(key).replace(/\{([a-z]+)\}/g, function (m, k) { return args && args.hasOwnProperty(k) ? String(args[k]) : m; });
+  }
+  function applyStatic() {
+    var list = document.querySelectorAll("[data-t]");
+    for (var i = 0; i < list.length; i++) { list[i].textContent = raw(list[i].getAttribute("data-t")); }
+  }
+  function fromCode(n) {
+    if (n < 0x10000) { return String.fromCharCode(n); }
+    n -= 0x10000;
+    return String.fromCharCode(0xD800 + (n >> 10), 0xDC00 + (n & 0x3FF));
+  }
+  function cssText(value) {
+    var v = String(value).replace(/^\s+|\s+$/g, ""), m;
+    if (v === "") { return ""; }
+    m = /^"((?:[^"\\\n]|\\[\s\S])*)"$/.exec(v) || /^'((?:[^'\\\n]|\\[\s\S])*)'$/.exec(v);
+    if (m === null) { return null; }
+    return m[1].replace(/\\([0-9a-fA-F]{1,6})[ \t\n]?|\\\n|\\([\s\S])/g, function (all, hex, ch) {
+      if (hex) {
+        var n = parseInt(hex, 16);
+        return n > 0 && n <= 0x10FFFF && (n < 0xD800 || n > 0xDFFF) ? fromCode(n) : "\uFFFD";
+      }
+      return ch === undefined ? "" : ch;
+    });
+  }
+  function takeStrings() {
+    var cs = window.getComputedStyle(document.documentElement), ok = 0, bad = 0, missing = 0, k, v;
+    D = {};
+    for (k in EN) {
+      if (!has(k)) { continue; }
+      v = cssText(cs.getPropertyValue("--" + k.replace(/\./g, "-")));
+      if (v === "") { missing += 1; continue; }
+      if (v === null || marks(v) !== marks(EN[k])) { bad += 1; continue; }
+      D[k] = v; ok += 1;
+    }
+    langCount = "|keys=" + ok + "|missing=" + missing + "|bad=" + bad;
+    return ok;
+  }
+  function dropLink() {
+    if (langLink !== null && langLink.parentNode) { langLink.parentNode.removeChild(langLink); }
+    langLink = null;
+  }
+  function logLang() { send("AoTGuildNameLog", "lang|" + (langCode === "" ? "EN" : langCode) + "|" + langState + langCount); }
+  function setLang(value, then) {
+    var code = String(value).toUpperCase(), over = false;
+    if (!/^[A-Z][A-Z0-9_\-]{0,31}$/.test(code)) { code = ""; }
+    if (code === langCode) { then(); return; }
+    langCode = code; langCount = ""; D = {};
+    dropLink();
+    if (code === "") { langState = "none"; applyStatic(); then(); return; }
+    langState = "loading"; langBusy = true;
+    function end(state) {
+      if (langCode !== code) { return; }
+      langState = state; applyStatic();
+      if (over) { draw(); logLang(); return; }   // the file came after the wait
+      over = true; langBusy = false;
+      then();
+      while (!langBusy && waiting.length) { waiting.shift()(); }
+    }
+    var l = document.createElement("link");
+    l.rel = "stylesheet";
+    l.onload = function () {
+      if (langLink !== l) { return; }
+      try { end(takeStrings() > 0 ? "ok" : "broken"); } catch (err) { D = {}; end("broken"); }
+    };
+    l.onerror = function () { if (langLink === l) { end("absent"); } };
+    l.href = "lang/" + code + ".css";
+    langLink = l;
+    document.getElementsByTagName("head")[0].appendChild(l);
+    window.setTimeout(function () { if (!over) { end("timeout"); } }, LANG_MS);
+  }
+  // ------------------------------------------------------------------- fitting (as the card, D613)
+  var fitOver = [], fitCut = [], lastFits = "none";
+  function fitsIn(e, tall) { return e.scrollWidth <= e.clientWidth + 1 && (!tall || e.scrollHeight <= e.clientHeight + 2); }
+  function nameOf(e) { return e.id || e.getAttribute("data-t") || e.className || e.tagName; }
+  function cutText(e, tall) {
+    var full = e.textContent, lo = 0, hi = full.length, mid;
+    while (lo < hi) {
+      mid = Math.ceil((lo + hi) / 2);
+      e.textContent = full.substring(0, mid).replace(/[ ,.]+$/, "") + "...";
+      if (fitsIn(e, tall)) { lo = mid; } else { hi = mid - 1; }
+    }
+    e.textContent = full.substring(0, lo).replace(/[ ,.]+$/, "") + "...";
+    e.title = full;
+    fitCut.push(nameOf(e));
+  }
+  function fitText(e, max, min, tall) {
+    var size = max;
+    e.title = ""; e.style.fontSize = size + "px";
+    while (size > min && !fitsIn(e, tall)) { size -= 0.5; e.style.fontSize = size + "px"; }
+    if (!fitsIn(e, tall) && e.children.length === 0) { cutText(e, tall); }
+    if (!fitsIn(e, tall)) { fitOver.push(nameOf(e)); }
+  }
+  function fitAll(selector, max, min, tall) {
+    var list = document.querySelectorAll(selector);
+    for (var i = 0; i < list.length; i++) { fitText(list[i], max, min, tall); }
+  }
+  function fitLabels() {
+    fitOver = []; fitCut = [];
+    fitAll("#gtitle", 24, 14); fitAll("#gsub", 14, 10, true); fitAll("#flabel", 12, 9); fitAll("#plabel", 12, 9);
+    fitAll("#bfound", 13, 10); fitAll("#bad", 13, 10, true); fitAll("#foot", 14, 10, true); fitAll("#bclose", 13, 10);
+    var line = fitOver.join(",") + "|" + fitCut.join(",");
+    if (line !== lastFits) { lastFits = line; send("AoTGuildNameLog", "text|over=" + fitOver.join(",") + "|cut=" + fitCut.join(",")); }
+  }
+  if (document.fonts && document.fonts.ready) { document.fonts.ready.then(function () { if (shown) { lastFits = "none"; fitLabels(); } }); }
+  function fit() {
+    var w = window.innerWidth || 740, h = window.innerHeight || 600;
+    var s = Math.min(w / 740, h / 600, 1.5);
+    var t = "scale(" + s + ")", c = byId("stagebox");
+    c.style.webkitTransform = t; c.style.transform = t;
+  }
+  // ------------------------------------------------------------------- the name
+  // D567: what can go into a payload line and into the book; AoT_PlayerGuild.CleanName refuses the same
+  function clean(text) {
+    var s = String(text).replace(/[\u0000-\u001f\u007f|"\\]/g, "").replace(/^\s+|\s+$/g, "").replace(/\s+/g, " ");
+    return s.length > MAX ? s.substring(0, MAX) : s;
+  }
+  function typed() { return clean(byId("field").value); }
+  function refresh() { byId("bfound").className = "abs cin" + (typed() === "" || busy ? " off" : ""); }
+  function draw() {
+    applyStatic();
+    var s = "";
+    for (var i = 0; i < NAMES.length; i++) {
+      s += "<span class=\"nm\" data-i=\"" + NAMES[i].i + "\"></span>";
+    }
+    byId("names").innerHTML = s;
+    var spans = byId("names").getElementsByTagName("span");
+    for (var j = 0; j < spans.length; j++) {
+      spans[j].textContent = NAMES[j].text;
+      spans[j].title = NAMES[j].text;
+      spans[j].onclick = pickOf(spans[j].getAttribute("data-i"));
+    }
+    byId("foot").textContent = tx("gname.foot", { price: PRICE, members: NOW, cap: CAP });
+    byId("bad").textContent = tx("gname.bad", { max: MAX });
+    byId("bad").style.display = badShown ? "block" : "none";
+    refresh();
+    fitLabels();
+  }
+  function word(text) {
+    if (busy) { return; }
+    busy = true; refresh();
+    send("AoTGuildNameAction", text);
+  }
+  function pickOf(i) { return function () { word("pick|" + i); }; }
+  function found() {
+    var n = typed();
+    if (n === "" || busy) { return; }
+    word("name|" + n);
+  }
+  byId("bfound").onclick = found;
+  byId("bclose").onclick = function () { word("close"); };
+  byId("field").oninput = function () { badShown = false; byId("bad").style.display = "none"; refresh(); };
+  byId("field").onkeyup = byId("field").oninput;
+
+  // D631: what Papyrus calls never throws back into the engine
+  window.AoTOnGuildName = function (payload) {
+    try {
+      if (langBusy) { waiting.push(function () { onPayload(payload); }); return; }
+      onPayload(payload);
+    } catch (err) {
+      later("js-error: " + err.message + " in AoTOnGuildName");
+    }
+  };
+  function onPayload(payload) {
+    var d = parse(payload);
+    if (d.lang === undefined) { render(payload, d); return; }
+    setLang(d.lang, function () { render(payload, d); logLang(); });
+  }
+  function render(payload, d) {
+    try {
+      if (d.bad && !d.full) {
+        // the typed name was refused: say why, keep the page and what was typed
+        busy = false; badShown = true; draw();
+        send("AoTGuildNameLog", "bad|" + typed().length);
+        return;
+      }
+      if (d.max > 0) { MAX = d.max; byId("field").maxLength = MAX; }
+      PRICE = d.price === undefined ? "" : d.price; NOW = d.now === undefined ? "" : d.now; CAP = d.cap === undefined ? "" : d.cap;
+      NAMES = d.names;
+      busy = false; shown = true; badShown = false;
+      byId("field").value = "";
+      fit(); draw();
+      byId("stagebox").className = "ready";
+      var back = resolve("AoTGuildNameAction");
+      if (back !== null) { back.fn("ready-" + back.via); }
+      send("AoTGuildNameLog", "ack|" + String(payload).split("\n").length + "|" + String(payload).length);
+      send("AoTGuildNameLog", "rows|names=" + NAMES.length + "|max=" + MAX);
+      try { byId("field").focus(); } catch (e2) { }
+    } catch (err) {
+      byId("stagebox").className = "";
+      send("AoTGuildNameLog", "render error: " + err.message);
+    }
+  }
+
+  function later(text) { window.setTimeout(function () { send("AoTGuildNameLog", text); }, 0); }
+  window.onerror = function (message, source, line) { later("js-error: " + message + " at " + line); return true; };
+  window.onresize = fit;
+  // Esc closes the page (AoT_PlayerGuild.psc listens to Esc too); Enter in the field founds with the typed name.
+  document.onkeydown = function (ev) {
+    var e = ev || window.event;
+    if (e.keyCode === 27) { word("esc"); return; }
+    if (e.keyCode === 13) {
+      if (e.preventDefault) { e.preventDefault(); }
+      if (shown) { found(); }
+      return false;
+    }
+  };
+  var tries = 0;
+  function announce() {
+    var r = resolve("AoTGuildNameAction");
+    if (r !== null) { r.fn("ready-" + r.via); return; }
+    tries += 1;
+    if (tries < 50) { window.setTimeout(announce, 100); }
+  }
+  applyStatic();
+  fit();
+  announce();
+}());
+</script>
+</body>
+</html>
