@@ -97,6 +97,9 @@ Float Property CardHalfH  = 7.6607 AutoReadOnly
 String Property FovSetting      = "fDefault1stPersonFOV:Display" AutoReadOnly
 String Property FovWorldSetting = "fDefaultWorldFOV:Display" AutoReadOnly
 Float Property FovMesh          = 78.5 AutoReadOnly
+; D1076: 1063000 (1.63.0) is where Lodestone.GetFirstPersonFOV and GetWorldFOV exist (the PlayerCamera's own numbers).
+; Below it ReadFov never calls them (an unbound native would log on every opening) and keeps the setting, then FovMesh.
+Int Property FovCamMinVersion   = 1063000 AutoReadOnly
 ; D186: the smallest the card's face may come out of the measure, in tangents (across and down over the distance
 ; ahead, the mean of the two edges). The card in the hand spans about 0.81 x 0.56 (CARD_QUAD of the page, and every
 ; good measure of F17e9c5); under half of that, or turned over, the reading is not the card in the hand (one measure
@@ -175,6 +178,9 @@ Float _placedPitch = 0.0
 ; D181: where _placedFov came from ("ini" or "mesh") and the setting as read; read once per opening, at the Ready.
 String _placedFovBy = ""
 Float _placedFovIni = 0.0
+; D1077: the camera's two numbers as read (0.0 when not read: Lodestone below FovCamMinVersion, or unknown)
+Float _placedFovCam = 0.0
+Float _placedFovWorld = 0.0
 ; D191: what the page was given (measured, remeasured, last, fixed), how many readings it took, and each failed
 ; reading's reason with where the card node and the AnimObjectA bone were ("why@node@bone=..;"). D192: the last
 ; measured quad of this load ("" none), the page's place when every reading fails.
@@ -958,9 +964,20 @@ Function ReadFov()
 	{D181: Camera.psc declares GetFirstPersonFieldOfView and GetWorldFieldOfView, but the SKSE builds of this runtime
 	bind neither (the names are not in the DLL; each call logged an unbound native and returned 0, F17e9c4). The
 	game's own setting is read through Utility.GetINIFloat, which SKSE binds. Out of range (0 when the setting is not
-	found): the field of view the card itself showed, FovMesh. TellPlaced says which (fovBy=).}
+	found): the field of view the card itself showed, FovMesh. TellPlaced says which (fovBy=). D1076: with Lodestone
+	1.63.0 or newer the camera's own number (fovBy=camera) comes first.}
 	_placedFovIni = Utility.GetINIFloat(FovSetting)
-	If _placedFovIni >= 20.0 && _placedFovIni <= 150.0
+	_placedFovCam = 0.0
+	_placedFovWorld = 0.0
+	If Lodestone.GetVersion() >= FovCamMinVersion
+		; D1076: the camera's own first person field of view, ahead of the INI (D181 kept as the fallback)
+		_placedFovCam = Lodestone.GetFirstPersonFOV()
+		_placedFovWorld = Lodestone.GetWorldFOV()
+	EndIf
+	If _placedFovCam >= 20.0 && _placedFovCam <= 150.0
+		_placedFov = _placedFovCam
+		_placedFovBy = "camera"
+	ElseIf _placedFovIni >= 20.0 && _placedFovIni <= 150.0
 		_placedFov = _placedFovIni
 		_placedFovBy = "ini"
 	Else
@@ -1102,7 +1119,7 @@ Function TellPlaced()
 	Float[] rot = _placedRot
 	Float[] eye = _placedEye
 	String t = "[AoT] Card: anim placed by=" + by + " tries=" + _placedTries + " node=" + _placedNode + " draw=" + drew + " fov1st=" + _placedFov
-	t += " fovBy=" + _placedFovBy + " fovIni=" + _placedFovIni + " fovWorldIni=" + Utility.GetINIFloat(FovWorldSetting)
+	t += " fovBy=" + _placedFovBy + " fovIni=" + _placedFovIni + " fovCam=" + _placedFovCam + " fovWorld=" + _placedFovWorld + " fovWorldIni=" + Utility.GetINIFloat(FovWorldSetting)
 	t += " yaw=" + _placedYaw + " pitch=" + _placedPitch
 	t += " scale=" + p.GetScale() + " eye=" + eye[0] + "," + eye[1] + "," + eye[2] + " card=" + at[0] + "," + at[1]
 	t += "," + at[2] + " quad=" + _quad + " cardRot=" + rot[0] + "," + rot[1] + "," + rot[2] + "," + rot[3] + ","
@@ -1482,8 +1499,8 @@ Function PortraitKeyDown()
 		Debug.Trace("[AoT] Portrait: key ignored, menuMode=" + inMenu + " textInput=" + inText)
 		Return
 	EndIf
-	If !AoT_Core.CardModifierHeld()
-		Debug.Trace("[AoT] Portrait: key ignored, modifier " + AoT_Core.CardModifierName(AoT_Core.CardModifier()) + " not held")
+	If !AoT_Core.PortraitModifierHeld()
+		Debug.Trace("[AoT] Portrait: key ignored, modifier " + AoT_Core.CardModifierName(AoT_Core.PortraitModifier()) + " not held")
 		Return
 	EndIf
 	If !AoT_Core.IsMember()

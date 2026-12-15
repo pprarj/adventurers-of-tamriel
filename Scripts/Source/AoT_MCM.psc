@@ -73,8 +73,9 @@ Int _optD32 = 0
 Int _optDebug = 0
 Int _optMod = 0
 Int _optSound = 0
-; D144: the portrait key (the background page); it takes the card key's modifier.
+; D144: the portrait key (the background page). D1086: it has its own modifier, _optPortraitMod.
 Int _optPortrait = 0
+Int _optPortraitMod = 0
 ; D231: the rank bonus switch.
 Int _optBonus = 0
 ; D403: the gold multiplier of each gold class (percent) and the weight of each point type.
@@ -87,6 +88,7 @@ Event OnPageReset(String asPage)
 	_optKey = AddKeyMapOption("$AoT_MCM_CardKey", AoT_Core.CardKey())
 	_optMod = AddMenuOption("$AoT_MCM_CardModifier", ModMenuText(AoT_Core.CardModifier()))
 	_optPortrait = AddKeyMapOption("$AoT_MCM_PortraitKey", AoT_Core.PortraitKey())
+	_optPortraitMod = AddMenuOption("$AoT_MCM_PortraitModifier", ModMenuText(AoT_Core.PortraitModifier()))
 	_optFee = AddSliderOption("$AoT_MCM_FeeMultiplier", AoT_Core.FeeMultiplier(), "x{2}")
 	_optPts = AddSliderOption("$AoT_MCM_PointsMultiplier", AoT_Core.PointsMultiplier(), "x{2}")
 	_optOffers = AddSliderOption("$AoT_MCM_BoardOffers", AoT_Core.BoardOffers() as Float, "{0}")
@@ -96,20 +98,13 @@ Event OnPageReset(String asPage)
 	_optSound = AddToggleOption("$AoT_HallSound", AoT_Core.HallSoundOn())
 	_optBonus = AddToggleOption("$AoT_MCM_RankBonus", AoT_Core.RankBonusOn())
 	_optDebug = AddToggleOption("$AoT_MCM_DebugLog", AoT_Core.DebugLogOn())
-	; D403: gold by class and rank points by type, below the guild options
+	; D403: gold by class below the guild options; D1087: the rank points by type go under the perk trees, in the right column
 	AddHeaderOption("$AoT_MCM_ContractGold")
 	_optGold = new Int[4]
 	Int gc = 0
 	While gc < AoT_Core.GoldClassCount()
 		_optGold[gc] = AddSliderOption(GoldLabel(gc), AoT_Core.GoldClassPercent(gc) as Float, "{0}%")
 		gc += 1
-	EndWhile
-	AddHeaderOption("$AoT_MCM_RankPoints")
-	_optWeight = new Int[10]
-	Int pt = 0
-	While pt < AoT_Core.PointTypeCount()
-		_optWeight[pt] = AddSliderOption(WeightLabel(pt), AoT_Core.PointWeight(pt) as Float, "x{0}")
-		pt += 1
 	EndWhile
 	; D105: the ids SkyUI gave and the value the modifier line shows (R1170 item 1, empty value and menu); debug log only
 	AoT_Core.Log("[AoT] MCM: page reset page=" + asPage + " key=" + _optKey + " mod=" + _optMod + " dbg=" + _optDebug + " stored=" + StorageUtil.GetIntValue(None, "aot_opt_card_mod", 0) + " modText=[" + ModMenuText(AoT_Core.CardModifier()) + "]")
@@ -118,16 +113,23 @@ Event OnPageReset(String asPage)
 	If Lodestone.GetVersion() < 1037000
 		AddHeaderOption("$AoT_MCM_PerkTrees")
 		AddTextOption("$AoT_MCM_NeedsLodestone", "", OPTION_FLAG_DISABLED)
-		Return
+	Else
+		BuildList()
+		AddHeaderOption("$AoT_MCM_PerkTreesCard")
+		_opt = new Int[5]
+		_optReady = True
+		Int slot = 0
+		While slot < AoT_Core.CardSlots()
+			_opt[slot] = AddMenuOption(AoT_Core.T1("$AoT_MCM_Column{}", "Column {}", (slot + 1) as String), Shown(AoT_Core.GetCardTree(slot)))
+			slot += 1
+		EndWhile
 	EndIf
-	BuildList()
-	AddHeaderOption("$AoT_MCM_PerkTreesCard")
-	_opt = new Int[5]
-	_optReady = True
-	Int slot = 0
-	While slot < AoT_Core.CardSlots()
-		_opt[slot] = AddMenuOption(AoT_Core.T1("$AoT_MCM_Column{}", "Column {}", (slot + 1) as String), Shown(AoT_Core.GetCardTree(slot)))
-		slot += 1
+	AddHeaderOption("$AoT_MCM_RankPoints")
+	_optWeight = new Int[10]
+	Int pt = 0
+	While pt < AoT_Core.PointTypeCount()
+		_optWeight[pt] = AddSliderOption(WeightLabel(pt), AoT_Core.PointWeight(pt) as Float, "x{0}")
+		pt += 1
 	EndWhile
 EndEvent
 
@@ -402,6 +404,18 @@ EndEvent
 
 Event OnOptionMenuOpen(Int aiOption)
 	AoT_Core.Log("[AoT] MCM: menu open option=" + aiOption + " mod=" + _optMod + " slot=" + SlotOf(aiOption))
+	If aiOption == _optPortraitMod
+		String[] pmods = new String[4]
+		Int pm = 0
+		While pm < 4
+			pmods[pm] = ModMenuText(pm)
+			pm += 1
+		EndWhile
+		SetMenuDialogOptions(pmods)
+		SetMenuDialogStartIndex(AoT_Core.PortraitModifier())
+		SetMenuDialogDefaultIndex(AoT_Core.CardModifier())
+		Return
+	EndIf
 	If aiOption == _optMod
 		String[] mods = new String[4]
 		Int m = 0
@@ -441,6 +455,13 @@ EndEvent
 
 Event OnOptionMenuAccept(Int aiOption, Int aiIndex)
 	AoT_Core.Log("[AoT] MCM: menu accept option=" + aiOption + " index=" + aiIndex + " mod=" + _optMod)
+	If aiOption == _optPortraitMod
+		If aiIndex >= 0 && aiIndex <= 3
+			StorageUtil.SetIntValue(None, "aot_opt_portrait_mod", aiIndex)
+			SetMenuOptionValue(aiOption, ModMenuText(aiIndex))
+		EndIf
+		Return
+	EndIf
 	If aiOption == _optMod
 		If aiIndex >= 0 && aiIndex <= 3
 			StorageUtil.SetIntValue(None, "aot_opt_card_mod", aiIndex)
@@ -497,6 +518,12 @@ Event OnOptionDefault(Int aiOption)
 	ElseIf aiOption == _optMod
 		StorageUtil.SetIntValue(None, "aot_opt_card_mod", 0)
 		SetMenuOptionValue(aiOption, ModMenuText(0))
+		SetMenuOptionValue(_optPortraitMod, ModMenuText(AoT_Core.PortraitModifier()))
+		Return
+	ElseIf aiOption == _optPortraitMod
+		; D1088: the default is no saved value, so the portrait follows the card modifier again
+		StorageUtil.UnsetIntValue(None, "aot_opt_portrait_mod")
+		SetMenuOptionValue(aiOption, ModMenuText(AoT_Core.PortraitModifier()))
 		Return
 	ElseIf aiOption == _optD32
 		StorageUtil.SetIntValue(None, "aot_opt_d32", 1)
@@ -537,6 +564,8 @@ Event OnOptionHighlight(Int aiOption)
 		SetInfoText("$AoT_MCM_InfoCardModifier")
 	ElseIf aiOption == _optPortrait
 		SetInfoText("$AoT_MCM_InfoPortraitKey")
+	ElseIf aiOption == _optPortraitMod
+		SetInfoText("$AoT_MCM_InfoPortraitModifier")
 	ElseIf aiOption == _optFee
 		SetInfoText("$AoT_MCM_InfoFeeMultiplier")
 	ElseIf aiOption == _optPts

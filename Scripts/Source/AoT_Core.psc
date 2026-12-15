@@ -624,7 +624,7 @@ Int Function CardKey() Global
 EndFunction
 
 Int Function PortraitKey() Global
-	{D144: DirectInput scancode of the portrait key; 66 (F8) by default. It takes the card's modifier (D093).}
+	{D144: DirectInput scancode of the portrait key; 66 (F8) by default. Its modifier is PortraitModifier() (D1086).}
 	Int k = StorageUtil.GetIntValue(None, "aot_opt_portrait_key", 66)
 	If k < 1 || k > 255
 		Return 66
@@ -644,6 +644,29 @@ EndFunction
 Bool Function CardModifierHeld() Global
 	{D093: True when the modifier of CardModifier() is held, left or right; always True with none.}
 	Int m = CardModifier()
+	If m == 1
+		Return Input.IsKeyPressed(42) || Input.IsKeyPressed(54)
+	ElseIf m == 2
+		Return Input.IsKeyPressed(29) || Input.IsKeyPressed(157)
+	ElseIf m == 3
+		Return Input.IsKeyPressed(56) || Input.IsKeyPressed(184)
+	EndIf
+	Return True
+EndFunction
+
+Int Function PortraitModifier() Global
+	{D1086: the modifier the portrait key needs, 0 none, 1 Shift, 2 Ctrl, 3 Alt. With no value saved it is the card's modifier,
+	so a save from before 1.5.1 keeps what it had until the player picks one in the MCM.}
+	Int m = StorageUtil.GetIntValue(None, "aot_opt_portrait_mod", -1)
+	If m < 0 || m > 3
+		Return CardModifier()
+	EndIf
+	Return m
+EndFunction
+
+Bool Function PortraitModifierHeld() Global
+	{D1086: True when the modifier of PortraitModifier() is held, left or right; always True with none.}
+	Int m = PortraitModifier()
 	If m == 1
 		Return Input.IsKeyPressed(42) || Input.IsKeyPressed(54)
 	ElseIf m == 2
