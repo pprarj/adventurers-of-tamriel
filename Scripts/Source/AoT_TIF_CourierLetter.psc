@@ -6,10 +6,13 @@ Int Property ActionId = 0 Auto
 
 ;BEGIN FRAGMENT Fragment_0
 Function Fragment_0(ObjectReference akSpeakerRef)
+	; Fase 22 etapa 27 (D1521): the topic of a courier contract hands over its own letter; the one topic of
+	; AoT_GuildMasters hands over every fetch the speaker is staff of
 	AoT_ContractCourier c = GetOwningQuest() as AoT_ContractCourier
-	If !c
-		Return
+	If c
+		c.TakeLetter(akSpeakerRef)
+	Else
+		AoT_ContractCourier.HandOver(akSpeakerRef)
 	EndIf
-	c.TakeLetter(akSpeakerRef)
 EndFunction
 ;END FRAGMENT

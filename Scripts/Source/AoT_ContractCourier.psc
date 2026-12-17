@@ -12,7 +12,15 @@ donor, objective 15 points at it, objective 20 is hidden and no letter exists ye
 over (TakeLetter); then objective 20 shows, as before. A donor lost during the fetch draws again among those left, and
 with nobody left the letter goes to the player (D743). Stage 20 with an empty Donor alias is the old flow: the letter
 is in hand.
-Aliases: 0 Hold, 3 Board (external), 4 Missive, 5 Letter, 6 Recipient, 7 City, 8 Player, 9 Donor.}
+Fase 22 etapa 27 (D1521 to D1535): the fetch no longer depends on one exact ref. While a fetch is open, the attendant,
+the examiner and (rank B or above at accept) the master of the donor hall are in the fetch faction of missions.json, and
+one topic of AoT_GuildMasters asks for that faction: any of them hands over the letter of every fetch of their hall
+(HandOver). The switch global (aot_courier_fetch_single) chooses that topic (1) or the old topic per contract (0), which
+now also accepts any of them (TakeLetter). Alias 10 DonorCity names the city of the hall in objective 15 (D1523). A fetch
+that waited more than aot_courier_fetch_hours, or that was opened by an older version, sends the letter to the player
+(D1524, D1525), checked on load and when a dialogue opens. An offer made by an older version is retired on load, so that
+it starts again with this version before anyone takes it (D1526).
+Aliases: 0 Hold, 3 Board (external), 4 Missive, 5 Letter, 6 Recipient, 7 City, 8 Player, 9 Donor, 10 DonorCity.}
 
 Book Property LetterBase Auto
 {The sealed letter the player carries (one base for every courier mission).}
@@ -23,6 +31,9 @@ Quest Property Masters Auto
 Bool _closing = False
 Int _donorHall = -1
 Bool _masterIn = False
+Int _fetchV = 0
+Float _fetchDay = 0.0
+Int _offerV = 0
 
 ; Stages: 0 offered, 20 deliver (fetch while alias 9 is filled), 100 complete, 105 failed or abandoned, 110 retired offer.
 
@@ -109,7 +120,18 @@ Bool Function IsOfferable()
 		Debug.Trace("[AoT] Courier: recipient not usable at offer (" + why + ") band=" + Band + " hold=" + HoldIndex + " " + Names() + ", " + self)
 		Return False
 	EndIf
+	_offerV = 2
 	Return True
+EndFunction
+
+Function CheckOffer(String asWhy)
+	{D1526: an offer the board made with an older version (no mark of IsOfferable) is retired, so that the board starts it
+	again with this version before anyone takes its note.}
+	If _offerV == 2 || _closing || !IsRunning() || GetStage() >= 20 || IsStageDone(110)
+		Return
+	EndIf
+	Debug.Trace("[AoT] Courier: offer from an older version on " + asWhy + ", retired to start again, " + Names() + ", " + self)
+	Retire()
 EndFunction
 
 Bool Function LacksTarget()
@@ -237,15 +259,177 @@ Function ProbeFetch() Global
 		Return
 	EndIf
 	ObjectReference who = Game.GetCurrentCrosshairRef()
-	Int i = 0
-	While i < n
+	Actor wa = who as Actor
+	Faction fa = FetchFaction()
+	Bool member = wa && fa && wa.IsInFaction(fa)
+	String where = "None"
+	If who
+		where = who.GetParentCell() + ""
+	EndIf
+	Int i = n - 1
+	While i >= 0
 		AoT_ContractCourier q = StorageUtil.FormListGet(None, "aot_courier_fetch", i) as AoT_ContractCourier
 		If q
 			Actor d = q.DonorRef()
-			Debug.Trace("[AoT] Courier: dialogue with " + who + ", fetch " + q + " stage " + q.GetStage() + " running " + q.IsRunning() + " donor " + d + " match " + (d && d == who))
+			; Fase 22 etapa 27 (D1527): the hall of the fetch, whether the speaker is its staff and in the faction, the age
+			Debug.Trace("[AoT] Courier: dialogue with " + who + ", fetch " + q + " stage " + q.GetStage() + " running " + q.IsRunning() + " donor " + d + " match " + (d && d == who) + " staff " + q.IsFetchStaff(who) + " member " + member + " hall " + q.DonorHall() + " cell " + where + " age_h " + q.FetchAgeHours() + " v " + q.FetchVersion() + " single " + FetchSingle())
+			q.CheckFetch("dialogue")
+		EndIf
+		i -= 1
+	EndWhile
+EndFunction
+
+; ---------------------------------------------------------------- the fetch at any staff (Fase 22 etapa 27)
+
+Faction Function FetchFaction() Global
+	{D1521: the faction of missions.json that holds the staff of every open fetch.}
+	Int id = JsonUtil.GetIntValue(AoT_ContractsCtl.MissionsPath(), "aot_courier_fetch_faction", 0)
+	If id <= 0
+		Return None
+	EndIf
+	Return Game.GetFormFromFile(id, AoT_ContractsCtl.MissionsPluginName()) as Faction
+EndFunction
+
+Int Function FetchSingle() Global
+	{D1522: the switch global; 1 the one topic of AoT_GuildMasters, 0 the topic per contract, -1 when it is missing.}
+	Int id = JsonUtil.GetIntValue(AoT_ContractsCtl.MissionsPath(), "aot_courier_fetch_single", 0)
+	GlobalVariable g = None
+	If id > 0
+		g = Game.GetFormFromFile(id, AoT_ContractsCtl.MissionsPluginName()) as GlobalVariable
+	EndIf
+	If !g
+		Return -1
+	EndIf
+	Return g.GetValueInt()
+EndFunction
+
+Location Function SeatOfHall(Int aiHall) Global
+	{D1523: the city of a hall, the Skyrim.esm location of aot_courier_seat in hall order.}
+	If aiHall < 0
+		Return None
+	EndIf
+	Int id = JsonUtil.IntListGet(AoT_ContractsCtl.MissionsPath(), "aot_courier_seat", aiHall)
+	If id <= 0
+		Return None
+	EndIf
+	Return Game.GetFormFromFile(id, "Skyrim.esm") as Location
+EndFunction
+
+Bool Function IsFetchStaff(ObjectReference akRef)
+	{D1521: akRef may hand over this contract's letter: the donor, or the attendant, the examiner or (rank B or above at
+	accept) the master of the donor hall.}
+	If !akRef
+		Return False
+	EndIf
+	Actor d = DonorRef()
+	If d && akRef == d
+		Return True
+	ElseIf _donorHall < 0
+		Return False
+	ElseIf akRef == StaffOfHall(_donorHall, 5) || akRef == StaffOfHall(_donorHall, 6)
+		Return True
+	EndIf
+	Return _masterIn && akRef == MasterOfHall(_donorHall)
+EndFunction
+
+Function AddStaffTo(Faction akFaction)
+	{D1521: the donor and the staff of the donor hall who can give join the fetch faction (list aot_courier_fetch_staff).}
+	Actor[] s = new Actor[4]
+	s[0] = DonorRef()
+	s[1] = StaffOfHall(_donorHall, 5)
+	s[2] = StaffOfHall(_donorHall, 6)
+	If _masterIn
+		s[3] = MasterOfHall(_donorHall)
+	EndIf
+	Int i = 0
+	While i < 4
+		If CanGive(s[i])
+			s[i].AddToFaction(akFaction)
+			StorageUtil.FormListAdd(None, "aot_courier_fetch_staff", s[i], False)
 		EndIf
 		i += 1
 	EndWhile
+EndFunction
+
+Function SyncFetchStaff() Global
+	{D1521: the fetch faction holds the staff of every open fetch and nobody else. Everyone of the last sync leaves it, then
+	the staff of each fetch of the list aot_courier_fetch joins it.}
+	Faction f = FetchFaction()
+	If !f
+		Return
+	EndIf
+	Int n = StorageUtil.FormListCount(None, "aot_courier_fetch_staff")
+	Int i = 0
+	While i < n
+		Actor a = StorageUtil.FormListGet(None, "aot_courier_fetch_staff", i) as Actor
+		If a
+			a.RemoveFromFaction(f)
+		EndIf
+		i += 1
+	EndWhile
+	StorageUtil.FormListClear(None, "aot_courier_fetch_staff")
+	n = StorageUtil.FormListCount(None, "aot_courier_fetch")
+	i = 0
+	While i < n
+		AoT_ContractCourier q = StorageUtil.FormListGet(None, "aot_courier_fetch", i) as AoT_ContractCourier
+		If q && q.IsRunning() && q.GetStage() == 20 && q.DonorRef()
+			q.AddStaffTo(f)
+		EndIf
+		i += 1
+	EndWhile
+EndFunction
+
+Int Function HandOver(ObjectReference akSpeaker) Global
+	{D1521: the topic of AoT_GuildMasters (AoT_TIF_CourierLetter on a quest that is not a courier contract): the speaker
+	hands over the letter of every open fetch it is staff of. Returns how many letters were handed.}
+	Int n = StorageUtil.FormListCount(None, "aot_courier_fetch")
+	Int handed = 0
+	Int i = n - 1
+	While i >= 0
+		AoT_ContractCourier q = StorageUtil.FormListGet(None, "aot_courier_fetch", i) as AoT_ContractCourier
+		If q && q.IsRunning() && q.GetStage() == 20 && q.IsFetchStaff(akSpeaker)
+			If q.TakeLetter(akSpeaker)
+				handed += 1
+			EndIf
+		EndIf
+		i -= 1
+	EndWhile
+	Debug.Trace("[AoT] Courier: hand over at " + akSpeaker + ", letters " + handed + " of " + n + " fetch")
+	Return handed
+EndFunction
+
+Float Function FetchAgeHours()
+	{Game hours since the fetch opened; -1 outside a fetch.}
+	If !DonorRef() || GetStage() != 20
+		Return -1.0
+	EndIf
+	Return (Utility.GetCurrentGameTime() - _fetchDay) * 24.0
+EndFunction
+
+Int Function FetchVersion()
+	Return _fetchV
+EndFunction
+
+Int Function OfferVersion()
+	{2 once IsOfferable of this version ran for the offer on the board (D1526); read by probes.}
+	Return _offerV
+EndFunction
+
+Function CheckFetch(String asWhy)
+	{D1524, D1525: a fetch opened by an older version, or one that waited more than aot_courier_fetch_hours, sends the
+	letter to the player; the contract never waits on a hand-over that does not come.}
+	If _closing || !DonorRef() || GetStage() != 20 || IsStageDone(100) || IsStageDone(105)
+		Return
+	EndIf
+	If _fetchV != 2
+		LetterInHand("fetch from an older version on " + asWhy)
+		Return
+	EndIf
+	Int hours = JsonUtil.GetIntValue(AoT_ContractsCtl.MissionsPath(), "aot_courier_fetch_hours", 24)
+	Float age = FetchAgeHours()
+	If hours > 0 && age > hours
+		LetterInHand("fetch waited " + (age as Int) + " h of " + hours + " on " + asWhy)
+	EndIf
 EndFunction
 
 Bool Function SetDonor(Actor akDonor)
@@ -259,7 +443,15 @@ Bool Function SetDonor(Actor akDonor)
 	If a.GetActorReference() != akDonor
 		Return False
 	EndIf
+	_fetchV = 2
+	_fetchDay = Utility.GetCurrentGameTime()
+	LocationAlias c = GetAlias(10) as LocationAlias
+	Location seat = SeatOfHall(_donorHall)
+	If c && seat
+		c.ForceLocationTo(seat)
+	EndIf
 	StorageUtil.FormListAdd(None, "aot_courier_fetch", self as Quest, False)
+	SyncFetchStaff()
 	SetObjectiveDisplayed(20, False)
 	SetObjectiveDisplayed(15, True, True)
 	Return True
@@ -271,6 +463,7 @@ Function ClearDonor()
 		a.Clear()
 	EndIf
 	StorageUtil.FormListRemove(None, "aot_courier_fetch", self as Quest, True)
+	SyncFetchStaff()
 EndFunction
 
 Function LetterInHand(String asWhy)
@@ -314,17 +507,19 @@ Function TryOpen()
 EndFunction
 
 Bool Function TakeLetter(ObjectReference akSpeaker)
-	{The donor's topic (AoT_TIF_CourierLetter): the letter is made and handed over, objective 15 completes and 20 shows.}
+	{The donor's topic (AoT_TIF_CourierLetter): the letter is made and handed over, objective 15 completes and 20 shows.
+	D1521: any staff of the donor hall hands it over, not only the donor (IsFetchStaff).}
 	Actor d = DonorRef()
-	If _closing || GetStage() != 20 || !d || d != akSpeaker
-		Debug.Trace("[AoT] Courier: letter not handed, stage " + GetStage() + " donor=" + d + " speaker=" + akSpeaker + ", " + self)
+	If _closing || GetStage() != 20 || !d || !IsFetchStaff(akSpeaker)
+		Debug.Trace("[AoT] Courier: letter not handed, stage " + GetStage() + " donor=" + d + " speaker=" + akSpeaker + " hall=" + _donorHall + ", " + self)
 		Return False
 	EndIf
+	String role = DonorRole(akSpeaker as Actor)
 	ClearDonor()
 	GiveLetter()
 	SetObjectiveCompleted(15)
 	SetObjectiveDisplayed(20, True, True)
-	Debug.Trace("[AoT] Courier: letter taken from donor=" + d + " role=" + DonorRole(d) + " letter=" + LetterRef() + " " + Names() + ", " + self)
+	Debug.Trace("[AoT] Courier: letter taken from " + akSpeaker + " role=" + role + " donor=" + d + " letter=" + LetterRef() + " " + Names() + ", " + self)
 	Return LetterRef() != None
 EndFunction
 
@@ -335,9 +530,11 @@ Function DonorLost(String asWhy)
 	If _closing || !old || !IsRunning() || GetStage() != 20 || IsStageDone(100) || IsStageDone(105)
 		Return
 	EndIf
+	Float day = _fetchDay
 	ClearDonor()
 	Actor d = PickDonor(_donorHall, _masterIn)
 	If d && d != old && SetDonor(d)
+		_fetchDay = day   ; D1524: a new donor does not restart the wait
 		Debug.Trace("[AoT] Courier: donor lost (" + asWhy + ") " + old + ", new donor=" + d + " role=" + DonorRole(d) + " hall=" + _donorHall + ", " + self)
 	Else
 		Debug.Trace("[AoT] Courier: donor lost (" + asWhy + ") " + old + ", no donor left in hall " + _donorHall)
@@ -346,6 +543,12 @@ Function DonorLost(String asWhy)
 EndFunction
 
 Function CheckDonor(String asWhy)
+	{On load (the player alias): D1526 the offer of an older version; D743 the donor dead or disabled; D1524, D1525 the
+	fetch of an older version or past its hours; D1521 the fetch faction read again.}
+	If GetStage() < 20
+		CheckOffer(asWhy)
+		Return
+	EndIf
 	Actor d = DonorRef()
 	If !d || GetStage() != 20
 		Return
@@ -355,6 +558,8 @@ Function CheckDonor(String asWhy)
 	ElseIf d.IsDisabled()
 		DonorLost("disabled on " + asWhy)
 	EndIf
+	CheckFetch(asWhy)
+	SyncFetchStaff()
 EndFunction
 
 ; ---------------------------------------------------------------- the letter and the recipient
