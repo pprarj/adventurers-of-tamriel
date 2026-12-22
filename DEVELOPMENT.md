@@ -34,13 +34,13 @@ separator is `;`.
 If the mod depends on another framework's scripts, that framework's
 `Scripts\Source` joins the `-i=` list, and a row joins the table above.
 
-## Public contract for other mods (version 1.0)
+## Public contract for other mods (version 1.1)
 
 This is what a mod that wants to read the guild may rely on. Everything else in this file describes the mod's own
 internals and may change between releases.
 
-**Contract version: 1.0.** The version changes only by these rules: a new read function or a new optional key is a
-minor step (1.1); a changed meaning, a changed return value, a renamed or removed function, or a changed persisted key
+**Contract version: 1.1.** The version changes only by these rules: a new function or a new optional key is a minor
+step (1.1 added the contracts API below); a changed meaning, a changed return value, a renamed or removed function, or a changed persisted key
 is a major step (2.0) and ships with the old name kept for one major release where that is possible. A mod that calls
 only what is listed below keeps working across every 1.x.
 
@@ -71,7 +71,7 @@ not `GetAdventurerRank`, which maps that case to -1). The player is not in the f
 **Not part of the contract (internal; may change in any release):** every write function (`OpenContract`,
 `CompleteContract`, `AbandonContract`, `ExpireContract`, `VoidContract`, `AdjustPoints`, `MarkBandPaid`, `Promote`,
 `SetCardTree`), the contract ledger reads, the card and exam scripts, and the persisted keys. A mod must not write
-guild state. If it needs the guild to react to something (for example a contract of its own), ask for a function in
+guild state outside the functions of `AoT_Api` below. If it needs the guild to react to something (for example a contract of its own), ask for a function in
 an issue instead of calling a write.
 
 **Promotion event (1.0).** When a promotion happens, `AoT_Core.Promote()` sends the mod event `AoT_Promoted` once, after the rank has risen and the points have restarted. `numArg` is the new rank in the scale of `GetRank()` (0 = F ... 6 = S); `strArg` is empty; the sender is the player. A refused promotion (not eligible, or already S) sends nothing. Register for it the usual way:
@@ -89,7 +89,76 @@ EndEvent
 
 The registration is per script and does not survive a missing mod, so register again on game load if your script needs it. The name, the arguments and their meaning are frozen for every 1.x.
 
-The sections below document the whole core, for contributors. Only the table above is the contract.
+### Contracts for other mods (1.1)
+
+Another mod can read the guild halls and the combat offers on a hall's board, and let one of its own actors take an
+offer. All functions are `Global` on the script `AoT_Api` and never throw: they answer the sentinel in the last column,
+and every write answers `0` or a refusal code. Check `Game.IsPluginInstalled("AdventurersOfTamriel.esp")` first.
+
+**Halls.** A hall is an index from 0 to `HallCount() - 1`, the same order in every save.
+
+| Function | Returns | If absent / unknown |
+|---|---|---|
+| `Int ApiVersion()` | 1 | (the script is missing: the call fails, so check the plugin first) |
+| `Int HallCount()` | how many halls exist (9 in 1.6) | 0 |
+| `Location HallSeat(Int hall)` | the city of the hall (a `Skyrim.esm` location) | `None` |
+| `Cell HallCell(Int hall)` | the hall's interior cell | `None` |
+| `ObjectReference HallDoor(Int hall)` | the hall's exterior door | `None` |
+| `Int HallNear(ObjectReference ref, Float radius = 4096.0)` | the hall `ref` stands in; else the hall whose exterior door is nearest in the same worldspace, within `radius` | -1 |
+
+**Offers.** `CombatOffers(hall)` lists the combat offers on that hall's board right now: dungeon, lair, risen boss and
+relic contracts of the guild itself. Missions, the emergency call, guild-only contracts and other mods' notes are not
+listed. Each offer has an id (an `Int` above 0). The id names that one offer: when the guild offers the same contract
+again later, it gets a new id and the old one answers state 0.
+
+| Function | Returns | If absent / unknown |
+|---|---|---|
+| `Int[] CombatOffers(Int hall)` | the ids of the combat offers on the hall's board | empty array |
+| `Int OfferState(Int id)` | 0 gone or unknown, 1 on the board, 2 claimed, 3 captured, 4 handed to the player, 5 settled | 0 |
+| `Int OfferBand(Int id)` | the band, 0 (F) to 5 (S) | -1 |
+| `Int OfferType(Int id)` | 0 dungeon, 1 lair, 2 risen boss, 3 relic | -1 |
+| `Location OfferLocation(Int id)` | the place | `None` |
+| `Int OfferGold(Int id)` | the gold the offer pays (what its note promises the player) | -1 |
+| `Actor OfferClaimant(Int id)` | the actor that claimed it | `None` |
+
+**Claims.** An actor that is not the player can claim an offer: its note leaves the board and nothing enters the
+player's contract list. The claim then ends in one of two ways. **Settle** closes it for the actor: on success the
+actor gets the offer's gold and points, on failure nothing is paid and nothing is lost; either way the offer is gone
+and the board offers something new on its next refresh. **Capture** marks it as taken over, and **hand** gives it to
+the player as if the player had taken the note: it enters the player's list and the guild pays the player on
+delivery, as for any contract.
+
+| Function | Does | Answers |
+|---|---|---|
+| `Int ClaimOffer(Int id, Actor who)` | `who` claims the offer. An actor without a guild rank joins the guild at rank F (0) | 0, 1, 2, 3, 4, 5, 6 |
+| `Int SettleClaim(Int id, Bool success)` | closes a claimed or captured offer for its actor | 0, 1, 2 |
+| `Int CaptureClaim(Int id)` | a claimed offer becomes captured | 0, 1, 2, 8 |
+| `Location ClaimPlace(Int id)` | where a claimed or captured offer takes place | the place, or `None` |
+| `ObjectReference ClaimSpot(Int id)` | the living boss, or the relic chest, of a claimed or captured offer | the reference, or `None` |
+| `Int HandClaimToPlayer(Int id)` | a captured offer goes to the player | 0, 1, 2, 8, 9, 10 |
+| `Int GetAdventurerPoints(Actor a)` | the points of a member: the player's points inside the current rank, or an NPC's points from settled claims | -1 for a non-member or `None` |
+
+Answer codes: **0** done; **1** the guild is not ready (plugin missing, or a save newer than the mod); **2** unknown
+id, or the offer is not in the state the call needs; **3** not a combat offer; **4** the actor is the player; **5** the
+actor is `None` or dead; **6** already claimed; **8** the contract cannot go on (its boss is dead, its relic is gone,
+or the guild ended it); **9** the player is not a guild member; **10** the player's contract list did not open. 7 is
+unused.
+
+```
+if Game.IsPluginInstalled("AdventurersOfTamriel.esp")
+    Int hall = AoT_Api.HallNear(follower)
+    Int[] offers = AoT_Api.CombatOffers(hall)
+    if offers.Length > 0 && AoT_Api.ClaimOffer(offers[0], follower) == 0
+        ; later, when your actor is done:
+        AoT_Api.SettleClaim(offers[0], true)
+    endif
+endif
+```
+
+An NPC's points live in the save under the actor (`aot_npc_points`) and only grow by `SettleClaim`; they do not
+promote the NPC. A claim does not expire on its own: settle or hand every claim you make.
+
+The sections below document the whole core, for contributors. Only the tables above are the contract.
 
 ## The core API (`AoT_Core`)
 
@@ -411,8 +480,79 @@ State lives under `aot_exam_state`, `aot_exam_rank`, `aot_exam_hall` and the For
 
 ## The SKSE plugin
 
-The project has no C++ yet. This section will say how to configure and
-build the plugin - toolchain, presets, and where the DLL lands - once it does.
+`plugin-skse/` builds `AdventurersOfTamriel.dll`, the guild skills. It targets
+Skyrim SE and AE through the Address Library (no VR), on CommonLibSSE-NG
+(`extern/commonlibsse-ng`, a git submodule pinned to alandtse/CommonLibVR `ng`,
+v6.7.1). Clone with `--recurse-submodules`, or run
+`git submodule update --init --recursive` after cloning.
+
+You need Visual Studio 2022 (C++ workload, CMake) and vcpkg with `VCPKG_ROOT`
+pointing at it. The dependencies come from `vcpkg.json`. From a Developer
+Command Prompt:
+
+```
+cd plugin-skse
+cmake --preset vs2022-windows
+cmake --build build --config Release
+```
+
+The DLL is copied after each build to `AOT_OUTPUT_FOLDER`, by default
+`../../SKSE/Plugins` (the mod folder that holds this repository); pass
+`-DAOT_OUTPUT_FOLDER=<your Data>/SKSE/Plugins` to the configure step to put it
+somewhere else. The developer command prompt can replace `VCPKG_ROOT` with
+Visual Studio's own copy of vcpkg; set it again after opening the prompt if
+yours lives elsewhere. A long checkout path can push vcpkg's build tree past
+the Windows path limit; `VCPKG_INSTALL_OPTIONS=--x-buildtrees-root=<short dir>`
+moves it.
+
+The plugin writes `AdventurersOfTamriel.log` in the SKSE log folder.
+
+### The skills
+
+A skill is a module under `src/Skills/<Name>/`, with the same entry points
+(`OnPostPostLoad`, `OnDataLoaded`, `OnPreLoadGame`, `OnPostLoadGame`,
+`Request`, `Stop`, `Running`, `Supported`). `src/Skills/Skills.cpp` holds what
+they share: the id, the stamina or magicka cost and cooldown of each skill, one skill at a
+time, and the Papyrus natives. The DLL never reads a key and never writes text
+on the screen: Papyrus decides what starts a skill, and a refusal comes back as
+the mod event `AoT_SkillNotice` (`strArg` = reason, `numArg` = skill id), which
+`AoT_Skills.Notice` turns into a translated line.
+
+```
+Bool  AoT_Skills.Start(Int id) Global Native        ; queued to the game thread; a refusal sends the notice
+      AoT_Skills.Stop(Int id) Global Native
+Bool  AoT_Skills.IsRunning(Int id) Global Native
+Bool  AoT_Skills.IsSupported(Int id) Global Native  ; Arrow Spray needs Open Animation Replacer
+Float AoT_Skills.CooldownLeft(Int id) Global Native ; seconds; a load clears every cooldown
+Int   AoT_Skills.GetVersion() Global Native         ; 10600 for 1.6.0
+```
+
+The records live in `AdventurersOfTamriel_Skills.esp`, keyed by the skill id N:
+the manual (BOOK `0x810+N`), the power (SPEL `0x820+N`), its effect (MGEF
+`0x830+N`) and, for a skill whose body animation is an Open Animation Replacer
+replacement, the global its conditions read (GLOB `0x840+N`). Arrow Spray's
+replacement is `meshes/actors/character/animations/OpenAnimationReplacer/AdventurersOfTamriel_ArrowSpray`,
+gated on GLOB `0x842` of that plugin: 1 with a bow, 2 with a crossbow, 0 when idle.
+Shadow Step's is `.../OpenAnimationReplacer/AdventurersOfTamriel_ShadowStep`, gated
+on GLOB `0x843` (1 while the step runs); without Open Animation Replacer the step
+still runs, with its smoke and sound and no body pose.
+Arrow Barrage's is `.../OpenAnimationReplacer/AdventurersOfTamriel_ArrowBarrage`, gated
+on GLOB `0x849`; like Arrow Spray it needs Open Animation Replacer to run.
+
+Crosscut Flurry, Stormfire Lunge and Stillblade Counter drive the whole body
+from baked pose banks instead: one shared pose engine in `src/Skills/Pose/`
+(namespace `AoT::Pose`), and the banks embedded in the DLL as RCDATA resources
+by `src/Skills/skills.rc` (id = 100 x skill id + bank). Each skill copies its
+bank into the engine's clip buffer when it starts; one skill at a time means
+the buffer is never shared. Faultline Slam, Elemental Convergence and Arcane
+Lift use the same engine; Arcane Lift's bank is longer than the buffer, so it
+copies the frames it needs into the buffer on each tick instead of once. A bank of the wrong size leaves its skill
+unsupported and says so in the log. Backstab keeps its own engine under
+`src/Skills/Backstab/`.
+The manuals are sold by the guild vendor through `vendor/aot_skills.json`, whose
+two extra lists (`aot_stock_requires`, `aot_stock_skill`) keep a manual off the
+shelf while its Matter plugin is missing, the skill cannot run, or the player
+already knows it.
 
 ## What the author's own tree does differently, and why you do not need it
 

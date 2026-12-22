@@ -461,6 +461,9 @@ Int Function _GlobalId(String asName) Global
     ElseIf asName == "pgneed"
         ; Fase 19 etapa T (D1051): the companions the founding needs, the player not counted; picks the refusal line
         Return 0x000FF4
+    ElseIf asName == "pgnew"
+        ; Fase 22 etapa 47 (D1816): the companions present and not yet in the book; the register topic shows at 1 or more
+        Return 0x000FF9
     EndIf
     Return 0x000DA4
 EndFunction
@@ -591,6 +594,10 @@ Function SyncGlobals() Global
         pg = AoT_PlayerGuild.TalkState()
     EndIf
     _SetGlobal("pgstate", pg)
+    ; Fase 22 etapa 47 (D1816): the register topic, only with someone new at the player's side
+    AoT_PlayerGuild.SyncNewGlobal("")
+    ; Fase 22 etapa 10 (D1267): the invitation and the affiliation (AoT_PGJoin, of the guilds plugin)
+    AoT_PlayerGuild.SyncJoinGlobal()
     ; Fase 19 etapa T (D1051): the refusal says one or two companions, as the follower manager asks
     If member == 1 && pg != 2
         _SetGlobal("pgneed", AoT_PlayerGuild.MinFor(AoT_PlayerGuild.Manager()) - 1)
@@ -654,7 +661,7 @@ EndFunction
 ; -- a bed of the hall for a day (Fase 17 etapa 4, D139) --
 ; The price is the inn price of the game (the global the innkeepers charge, read at runtime, so an economy mod
 ; that changes it is followed) less the discount of the rank, from the table (aot_bed_discount_by_rank). The bed
-; is index 8 of the hall row in halls.json. Renting makes the player its owner; when the hours the innkeepers use
+; is the one upstairs (D1328), or index 8 of the hall row in halls.json. Renting makes the player its owner; when the hours the innkeepers use
 ; are up, SyncGlobals gives it back to the owner it had. One bed of the guild is rented at a time.
 
 Int Function BedBasePrice() Global
@@ -715,11 +722,20 @@ Int Function BedPrice() Global
 EndFunction
 
 ObjectReference Function HallBed(Int aiHall) Global
-    {The bed for rent of hall aiHall (index 8 of its row in halls.json); None outside a hall or without the entry.}
+    {The bed for rent of hall aiHall: the one in the room for rent upstairs (aot_hall_bed_<i> in the plugin
+    aot_hall_bed_plugin_<i>, Fase 22 etapa 13, D1328) when that plugin is loaded, else index 8 of its row in
+    halls.json; None outside a hall or without the entry.}
     If aiHall < 0
         Return None
     EndIf
     String path = HallsPath()
+    String bedPlug = JsonUtil.GetStringValue(path, "aot_hall_bed_plugin_" + aiHall, "")
+    If bedPlug != "" && Game.IsPluginInstalled(bedPlug)
+        ObjectReference upstairs = Game.GetFormFromFile(JsonUtil.GetIntValue(path, "aot_hall_bed_" + aiHall, 0), bedPlug) as ObjectReference
+        If upstairs
+            Return upstairs
+        EndIf
+    EndIf
     String plug = JsonUtil.GetStringValue(path, "aot_hall_plugin_" + aiHall, "")
     If plug == "" || JsonUtil.IntListCount(path, "aot_hall_" + aiHall) <= 8
         Return None
@@ -1329,7 +1345,8 @@ Function RunAction(Int aiAction, Int aiBand) Global
     10 and 11 fill the abandon list, 12 abandon the picked slot, 13 refuse, 14 turn in the Missives quests at their
     Steward stage (R1, Fase 14 etapa 4, D085), 15 rent the bed of the hall (Fase 17 etapa 4, D139), 16 trade in the creature
     crystals (Fase 17 etapa 6, D143), 17 turn the page of the abandon list (D442), 40 found the player's guild and 41
-    register the companions (Fase 19 etapa 11, D561), 21 to 24 pick
+    register the companions (Fase 19 etapa 11, D561), 42 to 44 the invitation and leaving (Fase 22 etapa 10,
+    D1266), 45 the guild page (Fase 22 etapa 12, D1312), 21 to 24 pick
     line 1 to 4. 30 is test surface (D083): take a note of
     the hall board to the player, kind in aiBand.
     Re-syncs the globals after.}
@@ -1473,6 +1490,18 @@ Function RunAction(Int aiAction, Int aiBand) Global
     ElseIf aiAction == 41
         ; Fase 19 etapa 11 (D561): "Register my companions."
         AoT_PlayerGuild.Register()
+    ElseIf aiAction == 42
+        ; Fase 22 etapa 10 (D1266): "I accept the guild's invitation."
+        AoT_PlayerGuild.AcceptInvite()
+    ElseIf aiAction == 43
+        ; Fase 22 etapa 10 (D1266): "I decline the guild's invitation."
+        AoT_PlayerGuild.DeclineInvite()
+    ElseIf aiAction == 44
+        ; Fase 22 etapa 10 (D1268): "I want to leave my guild."
+        AoT_PlayerGuild.LeaveGuild()
+    ElseIf aiAction == 45
+        ; Fase 22 etapa 12 (D1312): "Show me the guild's ledger." The page opens when the talk is over.
+        AoT_GuildPage.OpenFrom("talk")
     ElseIf aiAction == 30
         ; test surface (D083): take a note of the hall board to the player, kind in aiBand (0 ours, 1 Missives, 2 Missives with a Steward)
         ; Fase 16 etapa 13 (D123): a Missives note sits on the Missives board, alias 1, when it is filled

@@ -26,6 +26,9 @@ D850: "in the place" is the place or a child of it; a parent of it (the hold's w
 ObjectReference[] _foes
 Int[] _tiers
 Int _nFoes = 0
+; Fase 22 etapa 11 (D1288 to D1291): the allies of the player's guild placed with the group, released with it
+ObjectReference[] _allies
+Int _nAllies = 0
 Quest _contract = None
 Location _place = None
 ObjectReference _marker = None
@@ -575,6 +578,14 @@ Bool Function Spawn(AoT_Contract akC, Int aiSpot, String asWhy)
 		face = (face + 1) % per
 		_nFoes += 1
 	EndWhile
+	; Fase 22 etapa 11 (D1283): every member placed for the guild takes the bonus of its place
+	Int gb = 0
+	Int k = 0
+	While k < _nFoes
+		gb = AoT_GuildPerks.ApplyForGuild(_foes[k] as Actor, guild)
+		k += 1
+	EndWhile
+	String allies = PlaceAllies(m, per)
 	_contract = q
 	_place = akC.DungeonLocation()
 	_marker = m
@@ -589,8 +600,60 @@ Bool Function Spawn(AoT_Contract akC, Int aiSpot, String asWhy)
 	If named >= 0
 		who = named + ":" + JsonUtil.StringListGet(AoT_Guilds.DataPath(), "aot_rkn_name", named)
 	EndIf
-	AoT_Core.Log("[AoT] Rivals: spawn spot=" + tag + " q=" + q + " place=" + _place + " marker=" + m + " loaded=" + m.Is3DLoaded() + " guild=" + guild + ":" + AoT_Guilds.GuildName(guild) + " pos=" + pos[guild] + " tier=" + gtier + " named=" + who + " members=" + _nFoes + " case=" + AoT_Guilds.UnregCase() + " ambush=" + AoT_Guilds.UnregAmbushPct() + " refs=[" + line + " ] at=" + asWhy)
+	AoT_Core.Log("[AoT] Rivals: spawn spot=" + tag + " q=" + q + " place=" + _place + " marker=" + m + " loaded=" + m.Is3DLoaded() + " guild=" + guild + ":" + AoT_Guilds.GuildName(guild) + " pos=" + pos[guild] + " tier=" + gtier + " named=" + who + " members=" + _nFoes + " bonus=" + gb + " allies=" + _nAllies + " case=" + AoT_Guilds.UnregCase() + " ambush=" + AoT_Guilds.UnregAmbushPct() + " refs=[" + line + " ] at=" + asWhy)
+	If allies != ""
+		AoT_Core.Log("[AoT] Rivals: allies " + allies)
+	EndIf
 	Return True
+EndFunction
+
+String Function PlaceAllies(ObjectReference akMarker, Int aiPer)
+	{D1288 to D1291: with the player in a guild (own or joined), a draw puts allies of that guild at the same marker. The
+	chance and the number go by the guild's place (AoT_GuildPerks.AllyChance, AllyCount). They are the generic rival
+	bases of the tier of that place, moved on the placed actor from AoT_RivalFaction to AoT_GuildAllyFaction, named
+	"<guild> adventurer", with the bonus of the guild; friendly hits are ignored. Their death counts for nothing. Returns
+	the log text, "" when no draw ran.}
+	_allies = new ObjectReference[2]
+	_nAllies = 0
+	Int gi = AoT_PlayerGuild.Idx()
+	If gi < 0
+		Return ""
+	EndIf
+	Int pos = AoT_GuildPerks.BoardPosition(gi)
+	Int pct = AoT_GuildPerks.AllyChance(pos)
+	Int roll = Utility.RandomInt(0, 99)
+	String head = "guild=" + gi + ":" + AoT_PlayerGuild.GuildName() + " pos=" + pos + " pct=" + pct + " roll=" + roll
+	Faction af = AoT_GuildPerks.AllyFaction()
+	Faction rf = AoT_GuildPerks.RivalFaction()
+	If roll >= pct || !af
+		Return head + " hit=0 faction=" + (af != None)
+	EndIf
+	Int want = AoT_GuildPerks.AllyCount(pos)
+	If want > 2
+		want = 2
+	EndIf
+	Int tier = TierOfPosition(pos)
+	String name = AoT_Core.T1("$AoT_Rival_Member{}", "{} adventurer", AoT_PlayerGuild.GuildName())
+	Int face = Utility.RandomInt(0, aiPer - 1)
+	String refs = ""
+	Int gb = 0
+	While _nAllies < want
+		Actor x = akMarker.PlaceAtMe(GenericBase(tier, face), 1, False, False) as Actor
+		If x
+			If rf
+				x.RemoveFromFaction(rf)
+			EndIf
+			x.SetFactionRank(af, 0)
+			x.IgnoreFriendlyHits(True)
+			x.SetDisplayName(name)
+			gb = AoT_GuildPerks.ApplyForGuild(x, gi)
+			_allies[_nAllies] = x
+			refs += " " + x + ":" + tier + ":rival=" + x.IsInFaction(rf) + ":ally=" + x.IsInFaction(af)
+		EndIf
+		face = (face + 1) % aiPer
+		_nAllies += 1
+	EndWhile
+	Return head + " hit=1 want=" + want + " tier=" + tier + " bonus=" + gb + " refs=[" + refs + " ]"
 EndFunction
 
 Int Function PickGuild(Int[] akGuilds) Global
@@ -601,7 +664,8 @@ Int Function PickGuild(Int[] akGuilds) Global
 	If pct > 0 && akGuilds.Length > 0 && AoT_Guilds._State(akGuilds[0]) == 1 && Utility.RandomInt(0, 99) < pct
 		Return 0
 	EndIf
-	Int r = AoT_Guilds._RandomLive(akGuilds)
+	; Fase 22 etapa 10 (D1271): never the guild the player joined
+	Int r = AoT_Guilds._RandomLiveExcept(akGuilds, AoT_PlayerGuild.JoinedIdx())
 	If r <= 0
 		Return -1
 	EndIf
@@ -798,6 +862,14 @@ Bool Function AnyLoaded()
 		EndIf
 		i += 1
 	EndWhile
+	; D1291: the allies are let go with the group, by the same order
+	i = 0
+	While i < _nAllies
+		If _allies[i] && _allies[i].Is3DLoaded()
+			Return True
+		EndIf
+		i += 1
+	EndWhile
 	Return False
 EndFunction
 
@@ -822,6 +894,18 @@ Function Release(String asWhy)
 		EndIf
 		i += 1
 	EndWhile
+	; D1291: the living allies, in the same step
+	i = 0
+	While i < _nAllies
+		Actor b = _allies[i] as Actor
+		If b && !b.IsDead()
+			If near
+				b.StopCombat()
+			EndIf
+			b.Disable()
+		EndIf
+		i += 1
+	EndWhile
 	If near
 		Utility.Wait(0.05)
 	EndIf
@@ -836,10 +920,24 @@ Function Release(String asWhy)
 		EndIf
 		i += 1
 	EndWhile
-	AoT_Core.Log("[AoT] Rivals: release n=" + _nFoes + " near=" + near + " bodies=" + bodies + " contract=" + _contract + " why=" + asWhy)
+	Int allyBodies = 0
+	i = 0
+	While i < _nAllies
+		ObjectReference ar = _allies[i]
+		If ar
+			If (ar as Actor) && (ar as Actor).IsDead()
+				allyBodies += 1
+			EndIf
+			ar.Delete()
+		EndIf
+		i += 1
+	EndWhile
+	AoT_Core.Log("[AoT] Rivals: release n=" + _nFoes + " allies=" + _nAllies + " allyBodies=" + allyBodies + " near=" + near + " bodies=" + bodies + " contract=" + _contract + " why=" + asWhy)
 	_foes = new ObjectReference[1]
 	_tiers = new Int[1]
 	_nFoes = 0
+	_allies = new ObjectReference[1]
+	_nAllies = 0
 	_contract = None
 	_place = None
 	_marker = None
@@ -891,4 +989,15 @@ EndFunction
 
 Int Function GroupSpot()
 	Return _spot
+EndFunction
+
+Int Function AllyCountPlaced()
+	Return _nAllies
+EndFunction
+
+ObjectReference Function AllyAt(Int aiIndex)
+	If aiIndex < 0 || aiIndex >= _nAllies
+		Return None
+	EndIf
+	Return _allies[aiIndex]
 EndFunction

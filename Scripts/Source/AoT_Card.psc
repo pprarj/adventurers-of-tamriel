@@ -58,6 +58,10 @@ Int _regPortraitKey = 0
 ; DirectX scan code of Esc. Registered ONLY while the card is open or opening (D021):
 ; with the card closed Esc belongs to the game and this mod does not listen.
 Int Property EscCode = 1 AutoReadOnly
+; D1818: this script's bit in the DLL's Esc guard (the card and the portrait page share it, as they share EscCode)
+Int Property EscGuardBit = 1 AutoReadOnly
+; D1819: one press can come twice (the DLL's event and the key event); the second inside this window is dropped
+Float Property EscTwice = 0.3 AutoReadOnly
 
 ; How long to wait for the page to announce itself before giving up on it.
 Float Property HelloSeconds    = 6.0 AutoReadOnly
@@ -68,6 +72,10 @@ Float Property WatchdogSeconds = 1.0 AutoReadOnly
 ; the graph: AoTCardReady at the end of the entry clip (23/24 s) and AoTCardHidden at the end of the exit clip (27/24 s).
 ; Without a generated behavior the Ready never comes and the card opens full screen, as in 1.2.
 Float Property AnimReadySeconds  = 2.0 AutoReadOnly
+; D1767: an AoTCardReady that comes before AnimObjDraw waits for the draw up to this mark from the open, and a drawn card
+; is laid over no earlier than the Ready of the entry clip (0.948 s)
+Float Property ReadyDrawWait     = 1.2 AutoReadOnly
+Float Property ReadyEnterAt      = 0.95 AutoReadOnly
 ; D650: the marker file of the optional Animated Card package (Data\Config\AdventurersOfTamriel\animated-card.json), a
 ; JsonUtil path like the other files of Config\AdventurersOfTamriel. Without it the card opens as a panel.
 String Property AnimMarker = "../../../Config/AdventurersOfTamriel/animated-card" AutoReadOnly
@@ -91,6 +99,38 @@ String Property CardBone  = "AnimObjectA" AutoReadOnly
 String Property EyeNode   = "Camera1st [Cam1]" AutoReadOnly
 Float Property CardHalfW  = 11.0 AutoReadOnly
 Float Property CardHalfH  = 7.6607 AutoReadOnly
+; D1444: the slim card drawn natively on the card in the hand. Lodestone 1.65.0 (DLL) has the draw list (MeshDraw*) on a
+; surface of the card's own shape; the surface is the one the L-S1 C probe attached: node, shape "Card", 1120x780.
+Int Property NativeMinVersion = 1065000 AutoReadOnly
+String Property CardShape     = "Card" AutoReadOnly
+Int Property SurfaceW         = 1120 AutoReadOnly
+Int Property SurfaceH         = 780 AutoReadOnly
+; D1447: a press of the card key with the slim card in the hand shorter than this puts it away; held this long, the page
+; opens over the card
+Float Property HoldSeconds    = 0.5 AutoReadOnly
+; D1833: past HoldSeconds with the key reading up and no OnKeyUp yet, the tick looks again every HoldPollSeconds and
+; leaves the decision to OnKeyUp, up to HoldUpWaitSeconds after the press
+Float Property HoldPollSeconds    = 0.1 AutoReadOnly
+Float Property HoldUpWaitSeconds  = 3.0 AutoReadOnly
+; D1939: a tap's turn by the graph (AoTCardFlip or AoTCardReturn) has this long to answer AoTCardBack or AoTCardFront
+; before the card is put away; the page's own turn kept the same number (card.html, 6500 ms)
+Float Property TurnSeconds        = 6.5 AutoReadOnly
+; D1939: the tick of a tap's turn while it is in the air or the page is not on the back yet
+Float Property TapPollSeconds     = 0.25 AutoReadOnly
+; D1448: the pictures and fonts of the slim card (paths under Data); the portrait, its backgrounds and the crests are the
+; page's own files
+String Property NativeBackground = "textures/adventurersoftamriel/card/background.png" AutoReadOnly
+String Property NativeSilhouette = "textures/adventurersoftamriel/card/silhouette.png" AutoReadOnly
+String Property NativeFontMedium = "Interface/AdventurersOfTamriel/Fonts/AoTCinzel-Medium.ttf" AutoReadOnly
+String Property NativeFontBold   = "Interface/AdventurersOfTamriel/Fonts/AoTCinzel-Bold.ttf" AutoReadOnly
+String Property NativeFamily     = "AoT Cinzel" AutoReadOnly
+String Property NativeBody       = "Georgia" AutoReadOnly
+String Property ViewsDir         = "PrismaUI/views/AdventurersOfTamriel/" AutoReadOnly
+; 0xAARRGGBB as signed Int: ink 4A3220, soft ink 7A6446, paper DCC590, warning red 8E1E17 (the page's colours)
+Int Property ColInk     = -11914720 AutoReadOnly
+Int Property ColInkSoft = -8756154 AutoReadOnly
+Int Property ColPaper   = -2308720 AutoReadOnly
+Int Property ColRed     = -7463401 AutoReadOnly
 ; D181: the first person field of view, from the game's own setting (SKSE Utility.GetINIFloat; the SKSE builds of
 ; this runtime bind no Camera.Get*FieldOfView). Out of range: the one the card itself showed at 2560 x 1440 (the
 ; quad of both openings measured for D181 within 3 and 14 px), and the line says so.
@@ -188,6 +228,8 @@ String _placedBy = ""
 Int _placedTries = 0
 String _placedMisses = ""
 String _lastGoodQuad = ""
+Int _turnCard = 0
+Bool _turnEnabled = False
 Bool _tapBusy = False
 Float _tapAt = 0.0
 ; D184: this script took the player's controls (Lock) and owes them back; the real time it took them; how the last
@@ -216,9 +258,32 @@ Bool _animWaited = False
 Bool _animLoadWaited = False
 ; D166: an entry clip ran since the last load (the patch is in the player's graph); a load clears it.
 Bool _graphSeen = False
+Bool _readyWaiting = False
 ; D166: the card key went down while the hand put the card away. The card comes back after the away; one more press
 ; before that takes it back. The last press wins.
 Bool _reopen = False
+; D1444-D1447: the slim card. _surface: the surface of this load (0 none; D1445). _native: this opening draws the slim card
+; and takes no lock. _nativeHeld: it is in the hand with no page over it. _holdArmed: the card key is down on it.
+Int _surface = 0
+Bool _native = False
+Bool _flipOnFocus = False
+Bool _nativeHeld = False
+Bool _holdArmed = False
+Float _holdDownAt = 0.0
+; D1938: a tap on the slim card turns it by the graph at once and the page comes up on AoTCardBack, already on the back;
+; the key on the back takes the page away before the turn back. _tapTurn: this script owns that turn (from the tap to
+; AoTCardFront, or the close). _tapShown: the page was shown on the back. Real times: the tap (_ttAt), the last turn
+; event sent (_turnAt), the page asked (_pageAt).
+Bool _tapTurn = False
+Bool _tapShown = False
+Float _ttAt = 0.0
+Float _turnAt = 0.0
+Float _pageAt = 0.0
+; D1830: the DLL's graph watch is armed for this opening (DLL 1.6.7)
+Bool _cg = False
+Bool _fontsAdded = False
+Int _drawCmds = 0
+Int _drawFails = 0
 
 ; D144: the background page, the same four flags as the card's, its own.
 Bool _pPending       = False
@@ -257,6 +322,8 @@ String Property RecentKey  = "aot_card_recent" AutoReadOnly
 String Property OwnedKey   = "aot_card_own_" AutoReadOnly
 Int Property RecentMax     = 4 AutoReadOnly
 
+Float _escAt = -100.0
+
 Event OnInit()
 	ApplyKey()
 EndEvent
@@ -269,52 +336,111 @@ Function ApplyKey()
 		If want != 65
 			UnregisterForKey(65)
 		EndIf
-	ElseIf _regKey != want
+	ElseIf _regKey > 0 && _regKey != want
 		UnregisterForKey(_regKey)
 	EndIf
 	Int before = _regKey
 	_regKey = want
-	RegisterForKey(want)
+	; D1960: a cleared card key (-1) registers nothing
+	If want > 0
+		RegisterForKey(want)
+	EndIf
 	; D144: the portrait key; a previous one is dropped unless the card key took it over
 	Int pwant = AoT_Core.PortraitKey()
-	If _regPortraitKey != 0 && _regPortraitKey != pwant && _regPortraitKey != want
+	If _regPortraitKey > 0 && _regPortraitKey != pwant && _regPortraitKey != want
 		UnregisterForKey(_regPortraitKey)
 	EndIf
 	_regPortraitKey = pwant
-	RegisterForKey(pwant)
+	If pwant > 0
+		RegisterForKey(pwant)
+	EndIf
 	; Always on (not behind AoT_Core.Log): once per load and per key change, and it tells a run whether this
 	; script is alive at all - a missing quest leaves no other trace.
 	Debug.Trace("[AoT] Card: ApplyKey registered=" + want + " previous=" + before + " portrait=" + pwant)
+EndFunction
+
+Function EscArm()
+	{Esc while a panel of this script is open: the key event, and the DLL's guard (D1818) that keeps the press from
+	the game's System/Journal menu and tells this script by mod event.}
+	RegisterForKey(EscCode)
+	RegisterForModEvent("AoT_EscGuard", "OnEscGuard")
+	AoT_Skills.EscGuard(EscGuardBit, True)
+EndFunction
+
+Function EscDisarm()
+	UnregisterForKey(EscCode)
+	AoT_Skills.EscGuard(EscGuardBit, False)
+EndFunction
+
+Event OnEscGuard(String asEvent, String asWhat, Float afBits, Form akSender)
+	If Math.LogicalAnd(afBits as Int, EscGuardBit) == 0
+		Return
+	EndIf
+	EscPressed("guard")
+EndEvent
+
+Function EscPressed(String asBy)
+	{Esc, from the key event or from the DLL's guard (asBy "key" or "guard").}
+	Float now = Utility.GetCurrentRealTime()
+	; the real-time clock starts again with the game: a stamp from a save is never "just now"
+	If now >= _escAt && now - _escAt < EscTwice
+		Debug.Trace("[AoT] Card: Esc by " + asBy + " dropped, same press")
+		Return
+	EndIf
+	_escAt = now
+	Debug.Trace("[AoT] Card: Esc by " + asBy + " visible=" + _visible + " page=" + _pVisible)
+	; D166: Esc takes back a press kept through an away
+	_reopen = False
+	If _visible || _awaitingHello || _anim == 1 || _anim == 2 || _nativeHeld
+		ClosePanel("esc")
+	ElseIf _pVisible || _pAwaitingHello
+		PortraitClose("esc")
+	ElseIf !_pBusy
+		; A registration left over from a save taken with the card open.
+		EscDisarm()
+	EndIf
 EndFunction
 
 Event OnKeyDown(Int aiKeyCode)
 	; Always on: only the card key, the portrait key and Esc are registered, so this fires on those presses only.
 	Debug.Trace("[AoT] Card: OnKeyDown code=" + aiKeyCode + " cardKey=" + AoT_Core.CardKey() + " portraitKey=" + AoT_Core.PortraitKey() + " visible=" + _visible + " page=" + _pVisible + " member=" + AoT_Core.IsMember())
 	If aiKeyCode == EscCode
-		; D166: Esc takes back a press kept through an away
-		_reopen = False
-		If _visible || _awaitingHello || _anim == 1
-			ClosePanel("esc")
-		ElseIf _pVisible || _pAwaitingHello
-			PortraitClose("esc")
-		ElseIf !_pBusy
-			; A registration left over from a save taken with the card open.
-			UnregisterForKey(EscCode)
-		EndIf
+		EscPressed("key")
+		Return
+	EndIf
+	; D1961: a skill on this key whose modifier is held takes the press (card or portrait with no modifier, or another)
+	If !Utility.IsInMenuMode() && AoT_Skills.SkillOfHeldModifier(aiKeyCode) > 0
+		Debug.Trace("[AoT] Card: OnKeyDown left to skill " + AoT_Skills.SkillOfHeldModifier(aiKeyCode) + ", its modifier held")
 		Return
 	EndIf
 	If aiKeyCode == AoT_Core.PortraitKey()
-		PortraitKeyDown()
-		Return
+		If aiKeyCode != AoT_Core.CardKey() || PortraitTakesSharedKey()
+			PortraitKeyDown()
+			Return
+		EndIf
 	EndIf
 	If aiKeyCode != AoT_Core.CardKey()
 		Return
 	EndIf
-	; D184: the card in the hand closes on the press, as the full-screen card (the hold and the cursor of D159 are gone)
-	; Closing our own panel is never a game action: it comes BEFORE the menu
-	; guard, which only gates opening (a focused view may read as menu mode).
+	; D1903: with a modifier on the card, the key alone belongs to the skill that has it, open card or not
+	If AoT_Core.CardModifier() != 0 && !AoT_Core.CardModifierHeld() && AoT_Skills.SkillOfPress(aiKeyCode) > 0
+		Debug.Trace("[AoT] Card: OnKeyDown left to skill " + AoT_Skills.SkillOfPress(aiKeyCode) + ", modifier " + AoT_Core.CardModifierName(AoT_Core.CardModifier()) + " not held")
+		Return
+	EndIf
+	; D1447: the slim card in the hand, no page over it: the press is a tap (OnKeyUp, turn) or a hold (OnUpdate, the page)
+	If _nativeHeld && _anim == 2 && !_visible && !_awaitingHello
+		If !_holdArmed
+			_holdArmed = True
+			_holdDownAt = Utility.GetCurrentRealTime()
+			Tick(HoldSeconds)
+		EndIf
+		Return
+	EndIf
+	; The focused page can swallow a key. It also handles the browser event and coalesces both paths.
 	If _visible || _awaitingHello || _anim == 1 || _anim == 2
-		ClosePanel("key")
+		If _visible && !_awaitingHello && _wanted
+			Lodestone.WebUICall(ViewId, FnCard, "c_cardkey|1")
+		EndIf
 		Return
 	EndIf
 	; D154: one card at a time. D166: a press while the hand puts the last one away is not dropped: it opens the card
@@ -359,6 +485,19 @@ Event OnKeyDown(Int aiKeyCode)
 		Return
 	EndIf
 	OpenCard()
+EndEvent
+
+Event OnKeyUp(Int aiKeyCode, Float afHoldTime)
+	{D1447: only a press that went down on the slim card in the hand counts; the opening press and every other key pass.}
+	If !_holdArmed || aiKeyCode != AoT_Core.CardKey()
+		Return
+	EndIf
+	_holdArmed = False
+	If afHoldTime < HoldSeconds
+		NativeTurnPage(afHoldTime, "key up")
+	Else
+		NativeOpenPage(afHoldTime, "key up")
+	EndIf
 EndEvent
 
 String Function KeyName(Int aiScanCode)
@@ -417,6 +556,7 @@ Bool Function CanUsePanel()
 EndFunction
 
 Function OpenCard()
+	_flipOnFocus = False
 	Debug.Trace("[AoT] Card: OpenCard pending=" + _pending + " ready=" + Lodestone.WebUIIsViewReady(ViewId))
 	; An orphan from before a load: the view outlives the load, the flags do not.
 	If !_visible && Lodestone.WebUIIsViewReady(ViewId) && Lodestone.WebUIIsViewVisible(ViewId)
@@ -431,20 +571,39 @@ Function OpenCard()
 	EndIf
 
 	_wanted = True
-	RegisterForKey(EscCode)
+	EscArm()
 	MenusOn()
 	; D154: the card comes to the hand first; the panel follows on AoTCardReady, or on its deadline (AnimFallback).
 	; D650: only with the optional Animated Card package; without it the panel opens at once and the graph is never told.
 	Bool hand = AnimPackage()
-	; Always on: one per opening, the path this opening takes
+	; D1444: with the package, Lodestone 1.65.0 and the mesh-draw capability, the slim card is drawn on the card in the
+	; hand and no page opens; anything missing, the 1.5.1 path, whole
+	_native = False
+	_nativeHeld = False
+	_holdArmed = False
+	String why = ""
 	If hand
-		Debug.Trace("[AoT] Card: path=hand, the Animated Card package is installed")
+		why = NativeWhyNot()
+		_native = why == ""
+	EndIf
+	; Always on: one per opening, the path this opening takes (and, in the hand, why not the slim card)
+	If _native
+		Debug.Trace("[AoT] Card: path=native, the slim card on the card in the hand (Lodestone " + Lodestone.GetVersionString() + ", surface " + _surface + ")")
+	ElseIf hand
+		Debug.Trace("[AoT] Card: path=hand, the Animated Card package is installed; native off: " + why)
 	Else
 		Debug.Trace("[AoT] Card: path=panel, no Animated Card package (" + AnimMarker + ".json not found)")
 	EndIf
 	If hand && AnimStart()
+		If _native && _wanted && _anim == 1 && !DrawNative()
+			; D1444: the drawing failed after the card started up: the page goes over it as in 1.5.1, with the lock
+			_native = False
+			Lock()
+			Debug.Trace("[AoT] Card: native drawing failed, the page opens over the card as in 1.5.1")
+		EndIf
 		Return
 	EndIf
+	_native = False
 	OpenView()
 EndFunction
 
@@ -474,12 +633,17 @@ Function OpenView()
 	; an event with no receiver is lost forever.
 	RegisterForModEvent(EvtReady, "OnCardReady")
 	_pending = True
-	; The wait for the page is the only timer in this phase.
-	Tick(HelloSeconds)
+	; The wait for the page is the only timer in this phase. D1939: in a tap's turn the turn's tick runs instead, and
+	; TapTurnCheck hands the tick back here once HelloSeconds passed since _pageAt.
+	If _tapTurn
+		Tick(TapPollSeconds)
+	Else
+		Tick(HelloSeconds)
+	EndIf
 	If !Lodestone.WebUICreateView(ViewId, ViewPath)
 		_pending = False
 		_wanted = False
-		UnregisterForKey(EscCode)
+		EscDisarm()
 		Debug.Trace("[AoT] Card: WebUICreateView refused " + ViewPath)
 		ShowPlain()
 		Return
@@ -519,7 +683,13 @@ Function OpenNow()
 	it is OURS, and it does that by calling AoTCardAction("ready-...").}
 	_awaitingHello = True
 	_payloadSent = False
-	Tick(HelloSeconds)
+	If _tapTurn
+		; D1939: the hello wait of a tap's page counts from here, on the turn's tick
+		_pageAt = Utility.GetCurrentRealTime()
+		Tick(TapPollSeconds)
+	Else
+		Tick(HelloSeconds)
+	EndIf
 	; D144: no capture here any more; the confirmed portrait is looked up (not latent, nothing written)
 	_portrait = AoT_Portrait.ConfirmedFile()
 	String shown = _portrait
@@ -581,14 +751,29 @@ Event OnCardAction(String asEvent, String asAction, Float afNum, Form akSender)
 		EndIf
 		_awaitingHello = False
 		AoT_Core.Log("[AoT] Card: page said " + act)
+		If _tapTurn
+			; D1938: the page of a tap is ready with its card hidden (c_tapturn|1); it shows and takes the focus on
+			; AoTCardBack, here when the turn ended before the page was ready
+			TapLog("page prepared turnCard=" + _turnCard)
+			If _turnCard == 2
+				TapReveal()
+				PushTrees()
+			Else
+				PushTrees()
+				If !_tapShown
+					Tick(TapPollSeconds)
+				EndIf
+			EndIf
+			Return
+		EndIf
 		If _animLive
 			; D184: the card in the hand takes the focus at once, as the full-screen card: the cursor is there, the player
-			; already stands still (Lock, at the key), and a press of the card key or Esc puts the card away
+			; already stands still (Lock, at the key), and Esc puts the card away
 			If !_hintShown
 				_hintShown = True
-				Debug.Notification(AoT_Core.T1("$AoT_Msg_CardAway{}", "Press {} or Esc to put the card away.", KeyName(AoT_Core.CardKey())))
+				Debug.Notification(AoT_Core.T1("$AoT_Msg_CardAway{}", "Press {} to flip. Esc closes.", KeyName(AoT_Core.CardKey())))
 			EndIf
-			; The page first: it reads the card key only after a release (the press that opened the card may still be down)
+			; Reset the keyboard latch on focus.
 			Lodestone.WebUICall(ViewId, FnCard, "c_cursor|1")
 		EndIf
 		AoT_Core.Log("[AoT] Card: asking focus; menuMode=" + Utility.IsInMenuMode())
@@ -603,10 +788,39 @@ Event OnCardAction(String asEvent, String asAction, Float afNum, Form akSender)
 			; Always on: the line the bench reads, one per opening in the hand
 			Debug.Trace("[AoT] Card: cursor on")
 		EndIf
+		If _flipOnFocus && _animLive && _wanted
+			_flipOnFocus = False
+			Lodestone.WebUICall(ViewId, FnCard, "c_cardkey|1")
+		EndIf
 		Tick(WatchdogSeconds)
 		PushTrees()
 	ElseIf StringUtil.Find(act, "close") == 0
 		ClosePanel("page")
+	ElseIf act == "flip-back" || act == "flip-front"
+		; D1768: the turn is logged with the state that decides it, sent or refused
+		String sent = "refused"
+		If _turnEnabled && _animLive && _anim == 2
+			If act == "flip-back" && _turnCard == 0
+				_turnCard = 1
+				sent = "AoTCardFlip"
+				CgSend("AoTCardFlip")
+			ElseIf act == "flip-front" && _turnCard == 2 && _tapTurn
+				; D1938: the page goes first, then the turn back; the card stays in the hand
+				_turnCard = 3
+				TapLog("return key")
+				TapHide()
+				_turnAt = Utility.GetCurrentRealTime()
+				sent = "AoTCardReturn"
+				CgSend("AoTCardReturn")
+				TapLog("AoTCardReturn sent")
+				Tick(TapPollSeconds)
+			ElseIf act == "flip-front" && _turnCard == 2
+				_turnCard = 3
+				sent = "AoTCardReturn"
+				CgSend("AoTCardReturn")
+			EndIf
+		EndIf
+		Debug.Trace("[AoT] Card: turn " + act + " sent=" + sent + " turnCard=" + _turnCard + " anim=" + _anim + " live=" + _animLive + " enabled=" + _turnEnabled)
 	ElseIf StringUtil.Find(act, "tap-at|") == 0
 		TapAt(act)
 	ElseIf StringUtil.Find(act, "buy|") == 0
@@ -671,6 +885,15 @@ Event OnUpdate()
 	ElseIf _anim == 3
 		AnimCancel()
 		Return
+	ElseIf _anim == 2 && _nativeHeld
+		NativeUpdate()
+		Return
+	EndIf
+	; D1939: a tap's turn in the air, or its page not on the back yet
+	If _anim == 2 && _tapTurn
+		If TapTurnCheck()
+			Return
+		EndIf
 	EndIf
 	; D144: the background page and the card are never open together; the page's timers come first when it is open
 	If _pPending || _pAwaitingHello || _pVisible
@@ -681,7 +904,7 @@ Event OnUpdate()
 		; The view never became ready: wrong path or a backend that went away.
 		_pending = False
 		_wanted = False
-		UnregisterForKey(EscCode)
+		EscDisarm()
 		Debug.Trace("[AoT] Card: view not ready in time, plain card")
 		ShowPlain()
 		Return
@@ -717,19 +940,28 @@ Event OnUpdate()
 EndEvent
 
 Function HideQuiet()
+	; D1852: the page drops a turn still in the air before it hides (its timer would write flip-timeout later)
+	Lodestone.WebUICall(ViewId, FnCard, "c_closed|1")
 	Lodestone.WebUIClearFocus(ViewId)
 	Lodestone.WebUIHide(ViewId)
 	_visible = False
-	UnregisterForKey(EscCode)
+	EscDisarm()
 EndFunction
 
 Function ClosePanel(String asVia)
 	{asVia says who closed it: "key", "esc", "page", "watchdog", "combat", "death" (D184) or "unequip" (D154). The line is written
 	only when there was something to close. D154: the card in the hand is put away after the panel hides.}
 	Bool hadPanel = _visible || _awaitingHello || _anim == 1 || _anim == 2
+	If _tapTurn
+		TapLog("closed by " + asVia + " turnCard=" + _turnCard)
+	EndIf
 	_wanted = False
+	_nativeHeld = False
+	_holdArmed = False
+	_tapTurn = False
+	_tapShown = False
 	_awaitingHello = False
-	UnregisterForKey(EscCode)
+	EscDisarm()
 	UnregisterForAllMenus()
 	If !_visible
 		If hadPanel
@@ -781,9 +1013,14 @@ Bool Function AnimStart()
 		Debug.Trace("[AoT] Card: anim skipped, the left hand holds a torch")
 		Return False
 	EndIf
-	; D184: from here to the put-away the player does not walk nor turn, so the arm comes up with the camera still
-	Lock()
+	; D184: from here to the put-away the player does not walk nor turn, so the arm comes up with the camera still.
+	; D1447: not with the slim card, which is looked at while walking; a hold that opens the page locks then.
+	If !_native
+		Lock()
+	EndIf
 	_closeVia = ""
+	_turnCard = 0
+	_turnEnabled = False
 	_anim = 1
 	_animThird = cam != 0 || backing
 	Bool drawn = p.IsWeaponDrawn()
@@ -813,19 +1050,29 @@ Bool Function AnimStart()
 	RegisterForAnimationEvent(p, "AoTCardHidden")
 	RegisterForAnimationEvent(p, "AoTCardTouch")
 	RegisterForAnimationEvent(p, "AoTCardTapDone")
+	If JsonUtil.JsonExists("../../../Config/AdventurersOfTamriel/card-flip")
+		_turnEnabled = RegisterForAnimationEvent(p, "AoTCardBack") && RegisterForAnimationEvent(p, "AoTCardFront")
+	EndIf
 	RegisterForAnimationEvent(p, "AnimObjectUnequip")
 	; D164: the entry clip's own events, and whether the patch is in this graph at all
 	RegisterForAnimationEvent(p, "AnimObjLoad")
 	RegisterForAnimationEvent(p, "AnimObjDraw")
 	_animLoadAt = 0.0
 	_animDrawAt = 0.0
+	_readyWaiting = False
 	_animLeftAt = 0.0
 	_animResent = False
 	_animWaited = False
 	_animLoadWaited = False
 	_animGraph = False
+	; D1830: the graph watch is armed before the open, so the DLL log has the open and every trigger on one clock
+	_cg = AoT_Skills.CardGraphAvailable()
+	If _cg
+		AoT_Skills.CardGraphWatch(True)
+	EndIf
 	_animAt = Utility.GetCurrentRealTime()
 	Debug.SendAnimationEvent(p, "AoTCardOpen")
+	CgMark("sent AoTCardOpen")
 	; Always on, like the key lines: one per opening, the line the bench reads. D166: seen = an entry clip ran since the
 	; last load; what THIS opening's graph does is the "anim graph took" line.
 	Debug.Trace("[AoT] Card: anim open camera=" + cam + " third=" + _animThird + " sheathed=" + drawn + " registered=" + reg + " nowCamera=" + Game.GetCameraState() + " seen=" + _graphSeen)
@@ -838,6 +1085,8 @@ Event OnAnimationEvent(ObjectReference akSource, String asEventName)
 		Return
 	EndIf
 	Float dt = Utility.GetCurrentRealTime() - _animAt
+	; D1830: the moment this handler ran, on the clock of the graph watch
+	CgMark("papyrus " + asEventName + " dt=" + dt)
 	If asEventName == "AoTCardReady"
 		If _anim == 0
 			; D159: the card reached the hand after the deadline gave the panel to the full screen: send it away
@@ -852,9 +1101,33 @@ Event OnAnimationEvent(ObjectReference akSource, String asEventName)
 		_graphSeen = True
 		If _animDrawAt == 0.0
 			; D177: the entry clip draws the card at 0.2 s; a Ready without that draw is a hand with no card in it (a
-			; generator that dropped the clip triggers, F17e9c3): the page is not laid over an empty hand
-			AnimFallback(True)
-			Return
+			; generator that dropped the clip triggers, F17e9c3): the page is not laid over an empty hand.
+			; D1767: on the first opening of a boot the Ready comes at about 0.3 s, queued behind an AnimObjDraw whose
+			; handler has not written _animDrawAt yet; the Ready waits for that draw before it gives up
+			If _readyWaiting
+				Return
+			EndIf
+			_readyWaiting = True
+			Debug.Trace("[AoT] Card: anim ready before AnimObjDraw, waiting dt=" + dt)
+			Float until = _animAt + ReadyDrawWait
+			While _anim == 1 && _animDrawAt == 0.0 && Utility.GetCurrentRealTime() < until
+				Utility.Wait(0.05)
+			EndWhile
+			; D1767: the card that was drawn finishes the entry clip before the page lays over it
+			Float settle = _animAt + ReadyEnterAt
+			While _anim == 1 && _animDrawAt > 0.0 && Utility.GetCurrentRealTime() < settle
+				Utility.Wait(0.05)
+			EndWhile
+			_readyWaiting = False
+			If _anim != 1
+				Debug.Trace("[AoT] Card: anim early ready ended by another path, anim=" + _anim)
+				Return
+			EndIf
+			Debug.Trace("[AoT] Card: anim early ready waited, drawn=" + (_animDrawAt > 0.0) + " load=" + (_animLoadAt > 0.0) + " dt=" + (Utility.GetCurrentRealTime() - _animAt))
+			If _animDrawAt == 0.0
+				AnimFallback(True)
+				Return
+			EndIf
 		EndIf
 		AnimReached()
 	ElseIf asEventName == "AnimObjDraw" || asEventName == "AnimObjLoad"
@@ -871,6 +1144,27 @@ Event OnAnimationEvent(ObjectReference akSource, String asEventName)
 		AoT_Core.Log("[AoT] Card: anim " + asEventName + " dt=" + dt + " anim=" + _anim)
 	ElseIf asEventName == "AoTCardTouch"
 		Debug.Trace("[AoT] Card: anim touch dt=" + (Utility.GetCurrentRealTime() - _tapAt))
+	ElseIf asEventName == "AoTCardBack" || asEventName == "AoTCardFront"
+		; D1768: the arrival is logged before the state test, so a dropped event is told apart from one never sent
+		Debug.Trace("[AoT] Card: turn event " + asEventName + " dt=" + dt + " turnCard=" + _turnCard + " anim=" + _anim + " live=" + _animLive)
+		If asEventName == "AoTCardBack" && _turnCard == 1 && _anim == 2 && _animLive
+			_turnCard = 2
+			If _tapTurn
+				; D1938: the page shows here, on the back; a page not ready yet shows at its ready
+				TapLog("AoTCardBack pageReady=" + (_visible && !_awaitingHello && !_pending))
+				TapReveal()
+			Else
+				Lodestone.WebUICall(ViewId, FnCard, "c_turned|back")
+			EndIf
+		ElseIf asEventName == "AoTCardFront" && _turnCard == 3 && _anim == 2 && _animLive
+			_turnCard = 0
+			If _tapTurn
+				TapLog("AoTCardFront")
+				TapNative()
+			Else
+				Lodestone.WebUICall(ViewId, FnCard, "c_turned|front")
+			EndIf
+		EndIf
 	ElseIf asEventName == "AoTCardTapDone"
 		_tapBusy = False
 		Debug.Trace("[AoT] Card: anim tapdone dt=" + (Utility.GetCurrentRealTime() - _tapAt))
@@ -901,6 +1195,13 @@ Function AnimReached()
 	_anim = 2
 	If !_wanted
 		AnimClose("late")
+		Return
+	EndIf
+	If _native
+		; D1447: the slim card is in the hand, drawn; no page, no lock. The watchdog of the slim card runs from here.
+		_nativeHeld = True
+		Debug.Trace("[AoT] Card: native card in the hand, dt=" + (Utility.GetCurrentRealTime() - _animAt))
+		Tick(WatchdogSeconds)
 		Return
 	EndIf
 	_animLive = True
@@ -1163,6 +1464,7 @@ Function AnimWait()
 			Return
 		EndIf
 		Debug.SendAnimationEvent(p, "AoTCardReady")
+		CgMark("sent AoTCardReady (told)")
 		; Always on: the bench reads it, one per opening that needed it
 		Debug.Trace("[AoT] Card: anim ready told, the clip drew the card without AoTCardReady, draw=" + (_animDrawAt - _animAt) + " dt=" + dt)
 		AnimReached()
@@ -1197,6 +1499,7 @@ Function AnimWait()
 		_animWaited = False
 		_animLoadWaited = False
 		Debug.SendAnimationEvent(p, "AoTCardOpen")
+		CgMark("sent AoTCardOpen again")
 		; Always on: the bench reads it. D166: took = the graph answered the first AoTCardOpen.
 		Debug.Trace("[AoT] Card: anim open again, took=" + _animGraph + " load=" + began + " draw=" + drew + " left=" + left + " dt=" + dt)
 		Tick(AnimReadySeconds)
@@ -1211,6 +1514,11 @@ Function AnimFallback(Bool abDrawless = False)
 	abDrawless (D177): the Ready came and the card was never drawn.}
 	_anim = 0
 	_animLive = False
+	_native = False
+	_nativeHeld = False
+	_holdArmed = False
+	_tapTurn = False
+	_tapShown = False
 	Debug.SendAnimationEvent(Game.GetPlayer(), "AoTCardCancel")
 	; D184: the full-screen card holds the player with its own focus
 	Unlock("full-screen")
@@ -1256,6 +1564,11 @@ Function AnimDone(String asBy)
 	_anim = 0
 	_animLive = False
 	_tapBusy = False
+	_native = False
+	_nativeHeld = False
+	_holdArmed = False
+	_tapTurn = False
+	_tapShown = False
 	AnimUnregister()
 	Debug.Trace("[AoT] Card: anim away by=" + asBy + " dt=" + dt + " third=" + _animThird)
 	; D184: the card is out of the hand: the controls back before the camera and before a kept press opens it again
@@ -1337,12 +1650,38 @@ Function AnimCamera()
 	Debug.Trace("[AoT] Card: anim camera back cam=" + cam + " now=" + Game.GetCameraState())
 EndFunction
 
+Function CgMark(String asWhat)
+	{D1830: a line on the clock of the DLL's graph watch; nothing without the watch.}
+	If _cg
+		AoT_Skills.CardGraphMark(asWhat)
+	EndIf
+EndFunction
+
+Function CgSend(String asEvent)
+	{D1831: with the graph watch the turn events go through the DLL, which sends them on the main thread and logs the
+	graph's answer; without it, Debug.SendAnimationEvent as before.}
+	If _cg
+		AoT_Skills.CardGraphSend(asEvent)
+	Else
+		Debug.SendAnimationEvent(Game.GetPlayer(), asEvent)
+	EndIf
+	CgMark("sent " + asEvent)
+EndFunction
+
 Function AnimUnregister()
 	Actor p = Game.GetPlayer()
+	If _cg
+		_cg = False
+		AoT_Skills.CardGraphWatch(False)
+	EndIf
 	UnregisterForAnimationEvent(p, "AoTCardReady")
 	UnregisterForAnimationEvent(p, "AoTCardHidden")
 	UnregisterForAnimationEvent(p, "AoTCardTouch")
 	UnregisterForAnimationEvent(p, "AoTCardTapDone")
+	UnregisterForAnimationEvent(p, "AoTCardBack")
+	UnregisterForAnimationEvent(p, "AoTCardFront")
+	_turnEnabled = False
+	_turnCard = 0
 	UnregisterForAnimationEvent(p, "AnimObjectUnequip")
 	UnregisterForAnimationEvent(p, "AnimObjLoad")
 	UnregisterForAnimationEvent(p, "AnimObjDraw")
@@ -1405,6 +1744,577 @@ EndFunction
 ; portrait or background, and it goes through AoT_Portrait.Confirm.
 ; ---------------------------------------------------------------------------
 
+; ---------------------------------------------------------------------------
+; D1444-D1448: the slim card, drawn by Lodestone 1.65.0 on the card in the hand
+; (mesh-draw). No page over it: the player walks and looks with the card up; a
+; tap of the card key puts it away, a hold opens the page over it (D1447).
+; ---------------------------------------------------------------------------
+
+String Function NativeWhyNot()
+	{"" when this opening can draw the slim card; else why not, for the path line. The surface is attached at the first
+	opening after a load and kept (D1445); it is let go when the capability is gone.}
+	If Lodestone.GetVersion() < NativeMinVersion
+		Return "Lodestone " + Lodestone.GetVersionString() + " is older than 1.65.0"
+	EndIf
+	If !Lodestone.WebUIHasCapability("mesh-draw")
+		If _surface > 0
+			Bool gone = Lodestone.MeshTextureDetach(_surface)
+			Debug.Trace("[AoT] Card: native surface " + _surface + " detached=" + gone + ", no mesh-draw capability")
+			_surface = 0
+		EndIf
+		Return "no mesh-draw capability"
+	EndIf
+	If _surface <= 0
+		_surface = Lodestone.MeshTextureAttach(CardNode, CardShape, SurfaceW, SurfaceH)
+		Debug.Trace("[AoT] Card: native surface attach node=" + CardNode + " shape=" + CardShape + " size=" + SurfaceW + "x" + SurfaceH + " id=" + _surface)
+		If _surface <= 0
+			_surface = 0
+			Return "MeshTextureAttach refused"
+		EndIf
+	EndIf
+	If !_fontsAdded
+		; loaded for the session; asked once per load (a second call answers True)
+		Bool f1 = Lodestone.MeshDrawAddFont(NativeFontMedium)
+		Bool f2 = Lodestone.MeshDrawAddFont(NativeFontBold)
+		_fontsAdded = True
+		Debug.Trace("[AoT] Card: native fonts medium=" + f1 + " bold=" + f2)
+	EndIf
+	Return ""
+EndFunction
+
+Bool Function DrawNative()
+	{D1446: the draw list of the slim card, at every opening, on the surface of this load: the background picture (paper,
+	frame and every fixed line), then what changes. The same facts as the page's payload. False when the list was not
+	begun or not ended.}
+	Float t0 = Utility.GetCurrentRealTime()
+	Int s = _surface
+	_drawCmds = 1
+	_drawFails = 0
+	If !Lodestone.MeshDrawBegin(s, ColInk)
+		Debug.Trace("[AoT] Card: native draw begin refused, surface=" + s)
+		Return False
+	EndIf
+	Actor p = Game.GetPlayer()
+	Int rank = AoT_Core.GetRank()
+	Int step = AoT_Core.LadderStep(rank)
+	Int points = AoT_Core.GetPoints()
+	Int done = 0
+	Int failed = 0
+	Int open = 0
+	Int lost = 0
+	Int total = AoT_Core.ContractCount()
+	Int id = 1
+	While id <= total
+		Int cstate = AoT_Core.ContractState(id)
+		If cstate == 2
+			done += 1
+		ElseIf cstate == 3 || cstate == 4
+			failed += 1
+			Int delta = AoT_Core.ContractDelta(id)
+			If delta < 0
+				lost += -delta
+			EndIf
+		ElseIf cstate == 1
+			open += 1
+		EndIf
+		id += 1
+	EndWhile
+
+	DImage(s, NativeBackground, 0, 0, SurfaceW, SurfaceH)
+	DFont(s, NativeFamily, 34.0, 700, ColInk)
+	DText(s, AoT_Core.T("$AoT_CardN_Title", "ADVENTURERS OF TAMRIEL"), 60, 46, 1000, 48, 5)
+
+	; D144: the portrait over its background; the silhouette without one
+	Int bg = AoT_Portrait.Background()
+	If bg == 1
+		DImage(s, ViewsDir + "portrait-bg/nordic-ruins.png", 60, 122, 244, 244)
+	ElseIf bg == 2
+		DImage(s, ViewsDir + "portrait-bg/soul-cairn.png", 60, 122, 244, 244)
+	ElseIf bg == 3
+		DImage(s, ViewsDir + "portrait-bg/word-wall.png", 60, 122, 244, 244)
+	Else
+		DRect(s, 60, 122, 244, 244, ColPaper)
+	EndIf
+	_portrait = AoT_Portrait.ConfirmedFile()
+	If _portrait != ""
+		DImage(s, ViewsDir + _portrait, 60, 122, 244, 244)
+	Else
+		DImage(s, NativeSilhouette, 60, 122, 244, 244)
+	EndIf
+
+	DFont(s, NativeFamily, 16.0, 500, ColInkSoft)
+	DText(s, AoT_Core.T("$AoT_CardN_Name", "NAME"), 340, 120, 480, 22, 0)
+	DText(s, AoT_Core.T("$AoT_CardN_Level", "LEVEL"), 340, 204, 140, 22, 0)
+	DText(s, AoT_Core.T("$AoT_CardN_Standing", "STANDING"), 500, 204, 320, 22, 0)
+	String nm = p.GetDisplayName()
+	If nm == ""
+		nm = AoT_Core.T("$AoT_CardN_NoName", "Adventurer")
+	EndIf
+	DFont(s, NativeFamily, NameSize(nm), 700, ColInk)
+	DText(s, nm, 340, 142, 480, 54, 4)
+	DFont(s, NativeFamily, 30.0, 700, ColInk)
+	DText(s, p.GetLevel() as String, 340, 226, 140, 40, 4)
+	; D1451: the place on the adventurers' board rides on the standing line, as on the page; the size comes down
+	; until the line fits the 320 px field
+	String standing = AoT_Core.T1("$AoT_CardN_Rank{}", "Adventurer, rank {}", RankLetter(rank))
+	Int place = AoT_Ranking.PlayerPosition()
+	If place > 0
+		standing = AoT_Core.T2("$AoT_CardN_RankPlace{}{}", "Adventurer, rank {} - place {}", RankLetter(rank), place as String)
+	EndIf
+	DFont(s, NativeFamily, FitSize(standing, 24.0, 700, 308.0, 14.0), 700, ColInk)
+	DText(s, standing, 500, 226, 320, 40, 4)
+
+	; the progress line and its bar (the track is in the background picture)
+	String prog = ""
+	Int fill = 0
+	If rank >= AoT_Core.MaxRank()
+		prog = AoT_Core.T1("$AoT_CardN_ProgressMax{}", "Highest rank reached. Points this rank: {}", points as String)
+		fill = 478
+	ElseIf step < 0
+		prog = AoT_Core.T1("$AoT_CardN_ProgressOpen{}", "Points this rank: {}", points as String)
+	Else
+		prog = T3("$AoT_CardN_ProgressStep{}{}{}", "Points {} of {} toward rank {}", points as String, step as String, RankLetter(rank + 1))
+		If step > 0
+			fill = (478 * points) / step
+		EndIf
+	EndIf
+	If fill > 478
+		fill = 478
+	EndIf
+	DFont(s, NativeBody, 20.0, 400, ColInk)
+	DText(s, prog, 340, 272, 480, 28, 4)
+	If fill > 0
+		DRect(s, 341, 303, fill, 12, ColInk)
+	EndIf
+	Bool exam = AoT_Core.IsPromotionEligible()
+	; D481: a level is waiting, by the SKSE formula
+	Bool lvup = Game.GetPlayerExperience() >= Game.GetExperienceForLevel(p.GetLevel())
+	If exam || lvup
+		DFont(s, NativeBody, 18.0, 400, ColRed)
+		If exam
+			DText(s, AoT_Core.T("$AoT_CardN_Exam", "You have the points. The promotion exam is the next step."), 340, 324, 480, 26, 36)
+		EndIf
+		If lvup
+			DText(s, AoT_Core.T("$AoT_CardN_LevelUp", "Level up available"), 340, 352, 480, 26, 36)
+		EndIf
+	EndIf
+
+	; D113: the hold of the first hall, its crest and its name
+	String hold = StorageUtil.GetStringValue(None, "aot_join_hold", "")
+	String crest = HoldCrest(hold)
+	If crest != ""
+		DImage(s, ViewsDir + "crest/" + crest + ".png", 866, 118, 184, 184)
+		DFont(s, NativeFamily, 20.0, 500, ColInk)
+		DText(s, HoldName(hold), 846, 308, 224, 30, 5)
+	EndIf
+
+	; lower half: the contracts on the left; the tokens, the perk points and the hint on the right
+	Bool perks = PerkOk()
+	DFont(s, NativeFamily, 22.0, 700, ColInk)
+	DText(s, AoT_Core.T("$AoT_CardN_Contracts", "CONTRACTS"), 76, 410, 464, 32, 4)
+	DText(s, AoT_Core.T("$AoT_CardN_Tokens", "TOKENS HELD"), 590, 410, 454, 32, 4)
+	If perks
+		DText(s, AoT_Core.T("$AoT_CardN_Points", "POINTS TO SPEND"), 590, 584, 454, 32, 4)
+	EndIf
+	DFont(s, NativeBody, 24.0, 400, ColInk)
+	DText(s, AoT_Core.T("$AoT_CardN_Completed", "Completed"), 76, 456, 320, 40, 4)
+	DText(s, AoT_Core.T("$AoT_CardN_Open", "In progress"), 76, 508, 320, 40, 4)
+	DText(s, AoT_Core.T("$AoT_CardN_Failed", "Failed"), 76, 560, 320, 40, 4)
+	DText(s, AoT_Core.T("$AoT_CardN_Lost", "Rank points lost"), 76, 612, 320, 40, 4)
+	DFont(s, NativeFamily, 28.0, 700, ColInk)
+	DText(s, done as String, 396, 456, 144, 40, 6)
+	DText(s, open as String, 396, 508, 144, 40, 6)
+	If failed > 0 || lost > 0
+		DFont(s, NativeFamily, 28.0, 700, ColRed)
+	EndIf
+	DText(s, failed as String, 396, 560, 144, 40, 6)
+	DText(s, lost as String, 396, 612, 144, 40, 6)
+	DFont(s, NativeBody, 22.0, 400, ColInk)
+	DText(s, TokenText(rank), 590, 448, 454, 124, 16)
+	If perks
+		DFont(s, NativeFamily, 56.0, 700, ColInk)
+		DText(s, PerkPoints() as String, 590, 616, 454, 66, 4)
+	EndIf
+	; D1804: no key hint on the face; the key still turns the card
+
+	Bool ended = Lodestone.MeshDrawEnd(s)
+	_drawCmds += 1
+	; Always on: one per drawing, the line the bench reads
+	Debug.Trace("[AoT] Card: native draw surface=" + s + " commands=" + _drawCmds + " refused=" + _drawFails + " end=" + ended + " state=" + Lodestone.MeshTextureGetState(s) + " seconds=" + (Utility.GetCurrentRealTime() - t0) + " portrait=" + (_portrait != "") + " bg=" + bg + " hold=" + hold)
+	Return ended
+EndFunction
+
+Function DImage(Int aiSurface, String asPath, Int aiX, Int aiY, Int aiW, Int aiH)
+	_drawCmds += 1
+	If !Lodestone.MeshDrawImage(aiSurface, asPath, aiX, aiY, aiW, aiH)
+		_drawFails += 1
+		Debug.Trace("[AoT] Card: native image refused " + asPath)
+	EndIf
+EndFunction
+
+Function DRect(Int aiSurface, Int aiX, Int aiY, Int aiW, Int aiH, Int aiColor)
+	_drawCmds += 1
+	If !Lodestone.MeshDrawRect(aiSurface, aiX, aiY, aiW, aiH, aiColor)
+		_drawFails += 1
+	EndIf
+EndFunction
+
+Function DFont(Int aiSurface, String asFamily, Float afSize, Int aiWeight, Int aiColor)
+	_drawCmds += 1
+	If !Lodestone.MeshDrawFont(aiSurface, asFamily, afSize, aiWeight, aiColor)
+		_drawFails += 1
+	EndIf
+EndFunction
+
+Function DText(Int aiSurface, String asText, Int aiX, Int aiY, Int aiW, Int aiH, Int aiFlags)
+	_drawCmds += 1
+	If !Lodestone.MeshDrawText(aiSurface, asText, aiX, aiY, aiW, aiH, aiFlags)
+		_drawFails += 1
+		Debug.Trace("[AoT] Card: native text refused at " + aiX + "," + aiY)
+	EndIf
+EndFunction
+
+Float Function NameSize(String asName)
+	{The page's fitName: 40 px, smaller until the name fits the 480 px field, never under 24; past that the text itself
+	ends with an ellipsis.}
+	Float[] m = Lodestone.MeshDrawMeasureText(asName, NativeFamily, 40.0, 700, 0, 0)
+	If m.Length < 1 || m[0] <= 468.0
+		Return 40.0
+	EndIf
+	; 468 of the 480: a margin for the fractional size
+	Float size = 40.0 * 468.0 / m[0]
+	If size < 24.0
+		Return 24.0
+	EndIf
+	Return size
+EndFunction
+
+Float Function FitSize(String asText, Float afSize, Int aiWeight, Float afWidth, Float afMin)
+	{One line of asText in the card family: afSize, smaller until it fits afWidth, never under afMin (D1451).}
+	Float[] m = Lodestone.MeshDrawMeasureText(asText, NativeFamily, afSize, aiWeight, 0, 0)
+	If m.Length < 1 || m[0] <= afWidth
+		Return afSize
+	EndIf
+	Float size = afSize * afWidth / m[0]
+	If size < afMin
+		Return afMin
+	EndIf
+	Return size
+EndFunction
+
+String Function TokenText(Int aiRank)
+	{The tokens the rank holds (RankFichas), "band +points" in the card's language; one per band.}
+	String given = RankFichas(aiRank)
+	If given == ""
+		Return AoT_Core.T("$AoT_CardN_TokensNone", "None yet")
+	EndIf
+	String[] items = PapyrusUtil.StringSplit(given, ",")
+	String out = ""
+	Int i = 0
+	While i < items.Length
+		String[] kv = PapyrusUtil.StringSplit(items[i], ":")
+		If kv.Length == 2
+			If out != ""
+				out += ", "
+			EndIf
+			out += AoT_Core.T2("$AoT_CardN_Token{}{}", "{} +{}", BandName(kv[0] as Int), kv[1])
+		EndIf
+		i += 1
+	EndWhile
+	Return out
+EndFunction
+
+String Function BandName(Int aiBand)
+	{Literal keys, one per band: a key built by concatenation may come back in another case (Lodestone.psc, Translate).}
+	If aiBand == 0
+		Return AoT_Core.T("$AoT_CardN_Band0", "low")
+	ElseIf aiBand == 1
+		Return AoT_Core.T("$AoT_CardN_Band1", "medium")
+	ElseIf aiBand == 2
+		Return AoT_Core.T("$AoT_CardN_Band2", "high")
+	ElseIf aiBand == 3
+		Return AoT_Core.T("$AoT_CardN_Band3", "very high")
+	ElseIf aiBand == 4
+		Return AoT_Core.T("$AoT_CardN_Band4", "rank A")
+	ElseIf aiBand == 5
+		Return AoT_Core.T("$AoT_CardN_Band5", "rank S")
+	EndIf
+	Return aiBand as String
+EndFunction
+
+String Function HoldCrest(String asHold)
+	{The crest picture of the hold of a hall (the page's crest map); "" for no hold.}
+	If asHold == "Whiterun"
+		Return "Whiterun"
+	ElseIf asHold == "Markarth"
+		Return "The-Reach"
+	ElseIf asHold == "Windhelm"
+		Return "Eastmarch"
+	ElseIf asHold == "Dawnstar"
+		Return "The-Pale"
+	ElseIf asHold == "Riften"
+		Return "The-Rift"
+	ElseIf asHold == "Winterhold"
+		Return "Winterhold"
+	ElseIf asHold == "Morthal"
+		Return "Hjaalmarch"
+	ElseIf asHold == "Solitude"
+		Return "Haafingar"
+	ElseIf asHold == "Falkreath"
+		Return "Falkreath"
+	EndIf
+	Return ""
+EndFunction
+
+String Function HoldName(String asHold)
+	If asHold == "Whiterun"
+		Return AoT_Core.T("$AoT_CardN_Hold_Whiterun", "Whiterun")
+	ElseIf asHold == "Markarth"
+		Return AoT_Core.T("$AoT_CardN_Hold_Markarth", "The Reach")
+	ElseIf asHold == "Windhelm"
+		Return AoT_Core.T("$AoT_CardN_Hold_Windhelm", "Eastmarch")
+	ElseIf asHold == "Dawnstar"
+		Return AoT_Core.T("$AoT_CardN_Hold_Dawnstar", "The Pale")
+	ElseIf asHold == "Riften"
+		Return AoT_Core.T("$AoT_CardN_Hold_Riften", "The Rift")
+	ElseIf asHold == "Winterhold"
+		Return AoT_Core.T("$AoT_CardN_Hold_Winterhold", "Winterhold")
+	ElseIf asHold == "Morthal"
+		Return AoT_Core.T("$AoT_CardN_Hold_Morthal", "Hjaalmarch")
+	ElseIf asHold == "Solitude"
+		Return AoT_Core.T("$AoT_CardN_Hold_Solitude", "Haafingar")
+	ElseIf asHold == "Falkreath"
+		Return AoT_Core.T("$AoT_CardN_Hold_Falkreath", "Falkreath")
+	EndIf
+	Return asHold
+EndFunction
+
+String Function T3(String asKey, String asEnglish, String asArg1, String asArg2, String asArg3)
+	{A key with three slots (Lodestone.Translate); the English filled in order when the file has no such key.}
+	String[] args = new String[3]
+	args[0] = asArg1
+	args[1] = asArg2
+	args[2] = asArg3
+	If Lodestone.GetTranslationStatus(asKey) != 0
+		Return FillSlots(asEnglish, args)
+	EndIf
+	Return Lodestone.Translate(asKey, args)
+EndFunction
+
+String Function FillSlots(String asText, String[] asArgs)
+	String out = ""
+	String rest = asText
+	Int i = 0
+	Int at = StringUtil.Find(rest, "{}")
+	While at >= 0 && i < asArgs.Length
+		; Substring with length 0 is the whole rest, so a slot at the start takes nothing before it
+		If at > 0
+			out += StringUtil.Substring(rest, 0, at)
+		EndIf
+		out += asArgs[i]
+		If at + 2 >= StringUtil.GetLength(rest)
+			rest = ""
+		Else
+			rest = StringUtil.Substring(rest, at + 2)
+		EndIf
+		i += 1
+		at = StringUtil.Find(rest, "{}")
+	EndWhile
+	Return out + rest
+EndFunction
+
+Function NativeUpdate()
+	{D1447: the tick of the slim card in the hand. A hold of the card key past HoldSeconds opens the page; otherwise the
+	watchdog: the card goes away on death, a fight, a drawn weapon or a camera out of first person (a menu closes it by
+	OnMenuOpen, the card leaving the hand by AnimObjectUnequip).}
+	If _holdArmed
+		Float held = Utility.GetCurrentRealTime() - _holdDownAt
+		If Input.IsKeyPressed(AoT_Core.CardKey())
+			NativeOpenPage(held, "pressed")
+		ElseIf held < HoldUpWaitSeconds
+			; D1833: the key reads up and its OnKeyUp has not run: that event decides, with the engine's hold time. A key
+			; sent as an input event reads up to Input.IsKeyPressed while it is still down (f22e44, every hold read as a
+			; tap).
+			Tick(HoldPollSeconds)
+		Else
+			; no OnKeyUp in the wait: down past HoldSeconds as far as the events tell
+			NativeOpenPage(held, "no key up")
+		EndIf
+		Return
+	EndIf
+	Actor p = Game.GetPlayer()
+	String why = ""
+	If p.IsDead()
+		why = "death"
+	ElseIf p.IsInCombat()
+		why = "combat"
+	ElseIf p.IsWeaponDrawn()
+		why = "weapon"
+	ElseIf Game.GetCameraState() != 0
+		why = "camera"
+	EndIf
+	If why != ""
+		ClosePanel(why)
+		Return
+	EndIf
+	Tick(WatchdogSeconds)
+EndFunction
+
+Function NativeTurnPage(Float afHeld, String asBy)
+	{D1833: a tap. Its own line with the real press time: "native hold" is written by a hold only.}
+	_holdArmed = False
+	If !_nativeHeld || _anim != 2 || !_wanted
+		Return
+	EndIf
+	; D1938: with the turn events (card-flip, registered) the graph turns the card at once and the page waits for the back
+	If _turnEnabled
+		TapTurn(afHeld, asBy)
+		Return
+	EndIf
+	Debug.Trace("[AoT] Card: native tap held=" + afHeld + " by=" + asBy + ", the page opens over the card and turns")
+	_flipOnFocus = True
+	NativeOpenPage(afHeld, "")
+EndFunction
+
+Function TapTurn(Float afHeld, String asBy)
+	{D1938: the tap turns the slim card by the graph at once, with the drawing of the front still on the mesh. The card is
+	measured first, on its front in the hold, as the page of a hold measures it (that place serves the back at the end of
+	the turn). The page is made ready during the turn with its card hidden (c_tapturn|1) and shows on AoTCardBack, already
+	on the back; its focus waits for that event too. This script owns the turn's deadline (TapTurnCheck).}
+	_nativeHeld = False
+	_tapTurn = True
+	_tapShown = False
+	_ttAt = Utility.GetCurrentRealTime()
+	TapLog("tap held=" + afHeld + " by=" + asBy)
+	Lock()
+	_animLive = True
+	ReadFov()
+	MeasureAgain()
+	If _anim != 2 || !_wanted || !_tapTurn
+		Return
+	EndIf
+	_turnCard = 1
+	_turnAt = Utility.GetCurrentRealTime()
+	_pageAt = _turnAt
+	CgSend("AoTCardFlip")
+	TapLog("AoTCardFlip sent placed=" + _placedBy + " tries=" + _placedTries)
+	OpenView()
+	If _tapTurn && _anim == 2 && _wanted
+		TellPlaced()
+		TapLog("page asked ready=" + (!_pending) + " visible=" + _visible)
+	EndIf
+EndFunction
+
+Bool Function TapTurnCheck()
+	{D1939: the tick of a tap's turn, while the turn is in the air or the page is not on the back yet: what puts the card
+	away (death, a fight, a drawn weapon, a camera out of first person), the turn's deadline, and the next look. False
+	hands the tick to the paths below: the page's own waits past HelloSeconds (as today), and the page on the back (the
+	focus watchdog of today).}
+	Actor p = Game.GetPlayer()
+	String why = ""
+	If p.IsDead()
+		why = "death"
+	ElseIf p.IsInCombat()
+		why = "combat"
+	ElseIf p.IsWeaponDrawn()
+		why = "weapon"
+	ElseIf Game.GetCameraState() != 0
+		why = "camera"
+	EndIf
+	If why != ""
+		ClosePanel(why)
+		Return True
+	EndIf
+	Float now = Utility.GetCurrentRealTime()
+	If (_turnCard == 1 || _turnCard == 3) && now - _turnAt >= TurnSeconds
+		; Always on: the turn's answer never came
+		TapLog("turn timeout turnCard=" + _turnCard + " after=" + (now - _turnAt))
+		ClosePanel("turn timeout")
+		Return True
+	EndIf
+	If (_pending || _awaitingHello) && now - _pageAt >= HelloSeconds
+		Return False
+	EndIf
+	If _turnCard == 2 && _tapShown
+		Return False
+	EndIf
+	Tick(TapPollSeconds)
+	Return True
+EndFunction
+
+Function TapReveal()
+	{D1938: AoTCardBack came and the page is ready: the page ends the turn it was opened in on the back (c_turned|back) and
+	takes the focus, as the page of a hold does at its ready. Once per turn; from the event or from the page's ready.}
+	If _tapShown || !_tapTurn || _turnCard != 2 || _pending || _awaitingHello || !_visible || !_wanted
+		Return
+	EndIf
+	_tapShown = True
+	Lodestone.WebUICall(ViewId, FnCard, "c_turned|back")
+	If !_hintShown
+		_hintShown = True
+		Debug.Notification(AoT_Core.T1("$AoT_Msg_CardAway{}", "Press {} to flip. Esc closes.", KeyName(AoT_Core.CardKey())))
+	EndIf
+	Lodestone.WebUICall(ViewId, FnCard, "c_cursor|1")
+	If !Lodestone.WebUIFocusView(ViewId)
+		Debug.Trace("[AoT] Card: WebUIFocusView refused")
+		HideQuiet()
+		ShowPlain()
+		Return
+	EndIf
+	TapLog("page shown on the back, focus asked")
+	Debug.Trace("[AoT] Card: cursor on")
+	Tick(WatchdogSeconds)
+EndFunction
+
+Function TapHide()
+	{D1938: the page of a tap goes before the turn back, and only the page: the card stays in the hand, and Esc and the
+	menus still put it away. The page veils its card first (c_veil|1), so the next Show finds nothing drawn.}
+	Lodestone.WebUICall(ViewId, FnCard, "c_veil|1")
+	Lodestone.WebUIClearFocus(ViewId)
+	Lodestone.WebUIHide(ViewId)
+	_visible = False
+	_tapShown = False
+	TapLog("page hidden")
+EndFunction
+
+Function TapNative()
+	{D1938: AoTCardFront: the card is on its front again with the native drawing, as before the tap. A tap turns it again;
+	a hold opens the page (D1447).}
+	_tapTurn = False
+	_tapShown = False
+	_animLive = False
+	_nativeHeld = True
+	Unlock("turned front")
+	TapLog("native back")
+	Tick(WatchdogSeconds)
+EndFunction
+
+Function TapLog(String asWhat)
+	{D1940: always on, one line per step of a tap's turn, with the seconds since the tap, also on the graph watch's clock.}
+	Debug.Trace("[AoT] Card: tapturn " + asWhat + " t=" + (Utility.GetCurrentRealTime() - _ttAt))
+	CgMark("tapturn " + asWhat)
+EndFunction
+
+Function NativeOpenPage(Float afHeld, String asBy)
+	{D1447: the hold. The page of today over the card already in the hand: the lock, the measure, the view with focus,
+	cursor and the trees. Closing the page puts the card away (ClosePanel). asBy empty: called by NativeTurnPage.}
+	_holdArmed = False
+	_nativeHeld = False
+	If asBy != ""
+		; D1833: the press time the code saw, and by what (pressed, key up, no key up)
+		Debug.Trace("[AoT] Card: native hold held=" + afHeld + " by=" + asBy + ", the page opens over the card")
+	EndIf
+	Lock()
+	_animLive = True
+	ReadFov()
+	MeasureAgain()
+	If _anim != 2 || !_wanted
+		Return
+	EndIf
+	OpenView()
+	TellPlaced()
+EndFunction
+
 Function NewLoad()
 	{From the settings quest at every load (AoT_MCM.OnGameReload): a save from before 1.3 never registered the portrait
 	key, and a capture never spans a load.}
@@ -1426,6 +2336,14 @@ Function NewLoad()
 	_graphSeen = False
 	; D192: the last measured quad belongs to the load it was measured in
 	_lastGoodQuad = ""
+	; D1445: no surface outlives a load; the next slim card attaches again
+	_surface = 0
+	_fontsAdded = False
+	_native = False
+	_nativeHeld = False
+	_holdArmed = False
+	_tapTurn = False
+	_tapShown = False
 	; D154: a card in the hand never spans a load; the graph of the loaded game has none
 	If _anim != 0
 		Debug.Trace("[AoT] Card: anim state " + _anim + " reset at load")
@@ -1478,11 +2396,39 @@ Function CardAfterPortrait()
 	OpenCard()
 EndFunction
 
+Bool Function PortraitTakesSharedKey()
+	{D1903: the card and the portrait on one key with different modifiers. An open page keeps the key; otherwise the
+	shortcut whose modifier is held wins, and with none of theirs held the one that has no modifier.}
+	If _pBusy || _pVisible || _pAwaitingHello
+		Return True
+	EndIf
+	If _visible || _awaitingHello || _anim == 1 || _anim == 2 || _holdArmed
+		Return False
+	EndIf
+	Bool c = AoT_Core.CardModifier() != 0 && AoT_Core.CardModifierHeld()
+	Bool p = AoT_Core.PortraitModifier() != 0 && AoT_Core.PortraitModifierHeld()
+	Bool portrait = False
+	If c
+		portrait = False
+	ElseIf p
+		portrait = True
+	Else
+		portrait = AoT_Core.PortraitModifier() == 0
+	EndIf
+	Debug.Trace("[AoT] Card: shared key card+portrait cardHeld=" + c + " portraitHeld=" + p + " -> portrait=" + portrait)
+	Return portrait
+EndFunction
+
 Function PortraitKeyDown()
 	{The portrait key. With the page open it cancels (the key closes what it opened, D013); otherwise the guards of the
 	card key, in the same order.}
 	If _pBusy
 		Debug.Trace("[AoT] Portrait: key ignored, a capture is running")
+		Return
+	EndIf
+	; D1903: with a modifier on the portrait, the key alone belongs to the skill that has it
+	If AoT_Core.PortraitModifier() != 0 && !AoT_Core.PortraitModifierHeld() && AoT_Skills.SkillOfPress(AoT_Core.PortraitKey()) > 0
+		Debug.Trace("[AoT] Portrait: key left to skill " + AoT_Skills.SkillOfPress(AoT_Core.PortraitKey()) + ", modifier not held")
 		Return
 	EndIf
 	If _pVisible || _pAwaitingHello
@@ -1610,7 +2556,7 @@ Function PortraitOpenNow()
 	{Show, payload, and the focus only after the page's "ready" (as OpenNow).}
 	_pAwaitingHello = True
 	_pPayloadSent = False
-	RegisterForKey(EscCode)
+	EscArm()
 	Tick(HelloSeconds)
 	Lodestone.WebUIShow(PViewId)
 	_pVisible = True
@@ -1623,6 +2569,10 @@ Function PortraitOpenNow()
 	text += "p_bg|" + AoT_Portrait.Background() + eol
 	text += "p_reason|" + _pReason + eol
 	text += "p_helmet|" + _pHelmet + eol
+	; D1821: the Guild tab, only with a guild to show
+	If PortraitGuildTab()
+		text += "p_guild|1" + eol
+	EndIf
 	; Always on: one per opening, so a bench can replay what the page was given
 	Debug.Trace("[AoT] Portrait: payload " + PapyrusUtil.StringJoin(PapyrusUtil.StringSplit(text, eol), " ~ "))
 	Lodestone.WebUICall(PViewId, FnPortrait, text)
@@ -1686,7 +2636,27 @@ Function PortraitAction(String asAction)
 		PortraitRetake()
 	ElseIf StringUtil.Find(asAction, "cancel") == 0 || StringUtil.Find(asAction, "close") == 0
 		PortraitClose(asAction)
+	ElseIf asAction == "tab|guild"
+		PortraitToGuild()
 	EndIf
+EndFunction
+
+Bool Function PortraitGuildTab()
+	{D1821: the portrait page shows the Guild tab when the player founded or joined a guild and the guild page's
+	quest is there.}
+	Return AoT_PlayerGuild.HasGuild() && AoT_GuildPage.Get() != None
+EndFunction
+
+Function PortraitToGuild()
+	{D1822: the Guild tab: this page closes, and the guild page opens in its place, with its own tab back here.}
+	If !PortraitGuildTab()
+		Debug.Trace("[AoT] Portrait: tab guild refused, no guild")
+		Return
+	EndIf
+	PortraitClose("tab")
+	; the bridge gives the focus back a moment after the hide (as PortraitRetake)
+	Utility.Wait(RetakeSettle)
+	AoT_GuildPage.OpenFrom("portrait")
 EndFunction
 
 Function PortraitRetake()
@@ -1729,7 +2699,7 @@ Function PortraitClose(String asVia)
 	_cardAfter = False
 	_pWanted = False
 	_pAwaitingHello = False
-	UnregisterForKey(EscCode)
+	EscDisarm()
 	If _pVisible
 		PortraitHide()
 	EndIf
@@ -1819,6 +2789,8 @@ String Function BuildPayload()
 	String eol = StringUtil.AsChar(10)
 	String text = "c_name|" + Game.GetPlayer().GetDisplayName() + eol
 	text += "hotkey|" + BrowserKeyCode(AoT_Core.CardKey()) + eol
+	text += "c_scan|" + AoT_Core.CardKey() + eol
+	text += "c_keyname|" + KeyName(AoT_Core.CardKey()) + eol
 	text += "c_lang|" + PanelLang() + eol
 	text += "c_level|" + Game.GetPlayer().GetLevel() + eol
 	; Fase 19 etapa 2 (D481): a level is waiting, by the SKSE formula (fXPLevelUpBase + level * fXPLevelUpMult).
@@ -1838,6 +2810,17 @@ String Function BuildPayload()
 		anim = 1
 	EndIf
 	text += "c_anim|" + anim + eol
+	If anim == 1 && _turnEnabled
+		text += "c_flip3d|1" + eol
+	Else
+		text += "c_flip3d|0" + eol
+	EndIf
+	; D1938: 1 = a tap turned the card by the graph; the page opens hidden, already turning to the back
+	If anim == 1 && _turnEnabled && _tapTurn
+		text += "c_tapturn|1" + eol
+	Else
+		text += "c_tapturn|0" + eol
+	EndIf
 	; D178: always sent, empty when not measured: the page then keeps the fixed quad
 	text += "c_quad|" + _quad + eol
 	text += "c_joined|" + AoT_Core.JoinedDay() + eol
@@ -1875,6 +2858,12 @@ String Function BuildPayload()
 	text += "c_recent|" + StorageUtil.GetStringValue(None, RecentKey, "") + eol
 	; Fase 19 etapa 11 (D566): the player's guild, four lines always sent (empty without a guild)
 	text += AoT_PlayerGuild.CardLines()
+	; Fase 22 etapa 11 (D1285): the bonus of the guild's place, code and number (empty without a guild)
+	text += "c_gbonus|" + AoT_GuildPerks.BonusText() + eol
+	; Fase 22 etapa 37 (D1664): the back of the card shows the main quest's bonus the player holds now, always sent
+	text += "c_mq_power|" + MainQuestPower() + eol
+	; Fase 22 etapa 4 (D1166): the player's place and points on the adventurers' board, as the last count left them
+	text += AoT_Ranking.CardLines()
 	; Fase 19 etapa M4 (D376): the history, always sent (empty without a line, and the page hides the section)
 	text += "c_hist|" + HistoryLine() + eol
 	Int b = 0
@@ -1897,6 +2886,16 @@ String Function PanelLang() Global
 		Return ""
 	EndIf
 	Return Lodestone.TranslatePlain("$AoT_PanelLang")
+EndFunction
+
+Int Function MainQuestPower() Global
+	{D1664: 1 when the player holds Hear the Choir, the power the main quest gives at the Keep (AoT_MQ50, ending 3); 0
+	otherwise. Read from the spell itself, not from aot_mq_ending, so a power taken away by another mod is not shown.}
+	Spell choir = Game.GetFormFromFile(0x000933, "AdventurersOfTamriel_MainQuest.esp") as Spell
+	If choir && Game.GetPlayer().HasSpell(choir)
+		Return 1
+	EndIf
+	Return 0
 EndFunction
 
 String Function RankFichas(Int aiRank)
@@ -2340,6 +3339,10 @@ Function ShowPlain()
 	dead): the same facts as a message box, so the key never ends in nothing.}
 	; D154: a card already in the hand goes away first (focus refused, page silent)
 	AnimClose("plain")
+	; Fase 22 etapa 5 (D1181): no panel and the framework is there: the window first, the box when nothing was shown
+	If AoT_CardSmf.Show()
+		Return
+	EndIf
 	String rankLetter = RankLetter(AoT_Core.GetRank())
 	; D600: three keys; the points with their step are one value
 	String pts = AoT_Core.GetPoints() as String
@@ -2351,6 +3354,11 @@ Function ShowPlain()
 	text += " " + AoT_Core.T1("$AoT_Card_PlainPoints{}", "Points {}.", pts)
 	If AoT_Core.IsPromotionEligible()
 		text += " " + AoT_Core.T("$AoT_Card_PlainExam", "Ready for the promotion exam.")
+	EndIf
+	; Fase 22 etapa 4 (D1166): the place on the board, only once a count exists (no Tally here)
+	Int rkPos = AoT_Ranking.PlayerPosition()
+	If rkPos > 0
+		text += " " + AoT_Core.T2("$AoT_Card_PlainRank{}{}", "Ranking: place {}, {} points.", rkPos as String, AoT_Guilds.Score() as String)
 	EndIf
 	Debug.MessageBox(text)
 EndFunction

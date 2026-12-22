@@ -14,7 +14,11 @@ refresh, as ours do; the stale cleanup leaves alone a Missives offer of another 
 Fase 10 (D047): the draw runs over every band up to AoT_Core.MaxBand(). Bands 4 (our A) and 5
 (our S) are our lists only, read by the id in contracts.json (aot_band_flst). A band is open when
 it is Low, paid, or free in the table (fee <= 0); a band whose pick came back empty leaves the
-draw of this refresh, so an empty band no longer eats the offers of the others.}
+draw of this refresh, so an empty band no longer eats the offers of the others.
+Fase 22 etapa 30 (D1576 to D1580): at rank F and E (up to aot_board_easy_max_rank of contracts.json, 1 when absent) a
+contract of our band lists enters only while the contracts offered in this refresh are fewer than the missions offered;
+otherwise the pick looks at the mission lists only, and falls back to the whole band when they have no candidate. Every
+pick writes one [AoT] Board draw: line (band, why, mode, tier, candidates per list, running quests left out, the pick).}
 
 FormList Property OurLow Auto
 FormList Property OurMed Auto
@@ -52,6 +56,15 @@ Int _nMissSkip = 0
 Quest[] _retired
 Int _nRetired = 0
 Bool _steal = False
+; Fase 22 etapa 30 (D1578, D1579): what the last Collect found, per list, in the tier it returned; the quests it left out
+; because they run (taken, or offered on another board); the contracts and missions offered in this refresh
+Int _cntA = 0
+Int _cntB = 0
+Int _cntC = 0
+Int _cntTier = 0
+Int _cntRunning = 0
+Int _nContracts = 0
+Int _nMissions = 0
 ; Fase 18 etapa 18 (D396, D397): the hall of this refresh, and the first installed plugin of the list of external
 ; boards (Config boards.json, aot_external_boards); "" when none is installed
 Int _hall = -1
@@ -500,6 +513,11 @@ Int Function Collect(FormList akList, Int aiHall, Quest[] akOut, Bool abAnyHoldF
 	Fase 18 etapa 18 (D396): tier 2 is this hall's own and no longer waits for abAnyHoldFallback; only tiers 3 and 4,
 	the other holds, do.}
 	_steal = False
+	_cntA = 0
+	_cntB = 0
+	_cntC = 0
+	_cntTier = 0
+	_cntRunning = 0
 	Int n = 0
 	If !akList && !akList2 && !akList3
 		Return 0
@@ -508,9 +526,14 @@ Int Function Collect(FormList akList, Int aiHall, Quest[] akOut, Bool abAnyHoldF
 	While tier <= 4 && n == 0
 		Bool moving = tier == 2 || tier == 4
 		If (tier <= 2 || abAnyHoldFallback) && (!moving || akBoard)
+			; D1579: the candidates of each list in this tier, in akOut order (akList first)
 			n = CollectTier(akList, tier, aiHall, akOut, n, akBoard)
+			_cntA = n
 			n = CollectTier(akList2, tier, aiHall, akOut, n, akBoard)
+			_cntB = n - _cntA
 			n = CollectTier(akList3, tier, aiHall, akOut, n, akBoard)
+			_cntC = n - _cntA - _cntB
+			_cntTier = tier
 			If n > 0 && moving
 				_steal = True
 			EndIf
@@ -531,7 +554,7 @@ Int Function CollectTier(FormList akList, Int aiTier, Int aiHall, Quest[] akOut,
 	Int i = 0
 	While i < size && n < akOut.Length
 		AoT_Contract c = akList.GetAt(i) as AoT_Contract
-		If c && (aiTier >= 3 || c.HoldIndex == aiHall) && !SkipThisRefresh(c as Quest)
+		If c && (aiTier >= 3 || c.HoldIndex == aiHall) && !SkipThisRefresh(c as Quest) && !AoT_ContractsCtl.GateClosed(c as Quest)
 			If moving
 				If IsUntakenElsewhere(c, akBoard)
 					akOut[n] = c as Quest
@@ -540,6 +563,8 @@ Int Function CollectTier(FormList akList, Int aiTier, Int aiHall, Quest[] akOut,
 			ElseIf !c.IsRunning()
 				akOut[n] = c as Quest
 				n += 1
+			Else
+				_cntRunning += 1
 			EndIf
 		EndIf
 		i += 1
@@ -727,6 +752,10 @@ Function OfferContracts(ObjectReference akBoard, Int aiHall)
 	Int attempts = 0
 	Int aboveOne = 0
 	Int aboveTwo = 0
+	; D1577: the easy rule of rank F and E
+	Bool easyRule = rank <= JsonUtil.GetIntValue(AoT_ContractsCtl.ContractsPath(), "aot_board_easy_max_rank", 1)
+	_nContracts = 0
+	_nMissions = 0
 	While started < offers && attempts < 30
 		attempts += 1
 		Int band = -1
@@ -743,14 +772,20 @@ Function OfferContracts(ObjectReference akBoard, Int aiHall)
 				aboveKind = 2
 			EndIf
 		EndIf
+		String why = "above1"
+		If aboveKind == 2
+			why = "above2"
+		EndIf
 		If band < 0
 			band = DrawBand(rank)
+			why = "rank"
 		EndIf
 		If band < 0
 			; D226: no band of the rank is open (all dry or unpaid): the slots left stay empty
+			Debug.Trace("[AoT] Board draw: rank=" + rank + " no open band, " + (offers - started) + " slots stay empty")
 			Return
 		EndIf
-		Quest q = PickFromBand(band, akBoard, aiHall, aboveKind > 0)
+		Quest q = PickFromBand(band, akBoard, aiHall, aboveKind > 0, easyRule && _nContracts >= _nMissions, "rank=" + rank + " band=" + band + " why=" + why)
 		If q
 			If aboveKind > 0
 				If aboveKind == 1
@@ -774,21 +809,38 @@ Function OfferContracts(ObjectReference akBoard, Int aiHall)
 	EndWhile
 EndFunction
 
-Quest Function PickFromBand(Int aiBand, ObjectReference akBoard, Int aiHall, Bool abAbove = False)
+Quest Function PickFromBand(Int aiBand, ObjectReference akBoard, Int aiHall, Bool abAbove = False, Bool abEasyOnly = False, String asWhy = "")
 	{One of our candidates of the hold (Collect tiers). A quest that fails to start leaves the refresh
 	and the draw goes again (D042); None only when no candidate is left. Fase 14 etapa 2: the Missives
-	quests are no longer drawn here; OfferMissives puts them all on the board.}
+	quests are no longer drawn here; OfferMissives puts them all on the board.
+	Fase 22 etapa 30 (D1577, D1578): abEasyOnly looks at the mission lists of the band first and at the whole band only
+	when they have no candidate, so None still means the band has none. Each pick writes one [AoT] Board draw: line.}
 	Quest[] cand = new Quest[64]
 	Int guard = 0
 	While guard < 64
 		guard += 1
 		; D396: other holds only when no external board is installed
-		Int nOurs = Collect(OurList(aiBand), aiHall, cand, _external == "", akBoard, MisList(aiBand), MisList2(aiBand))
-		Bool steal = _steal
+		Int nOurs = 0
+		String mode = "any"
+		If abEasyOnly
+			nOurs = Collect(None, aiHall, cand, _external == "", akBoard, MisList(aiBand), MisList2(aiBand))
+			mode = "missions"
+			If nOurs == 0
+				mode = "missions>any"
+			EndIf
+		EndIf
 		If nOurs == 0
+			nOurs = Collect(OurList(aiBand), aiHall, cand, _external == "", akBoard, MisList(aiBand), MisList2(aiBand))
+		EndIf
+		Bool steal = _steal
+		String seen = asWhy + " mode=" + mode + " tier=" + _cntTier + " contracts=" + _cntA + " missions=" + _cntB + " missions2=" + _cntC + " running=" + _cntRunning
+		If nOurs == 0
+			Debug.Trace("[AoT] Board draw: " + seen + " no candidate")
 			Return None
 		EndIf
 		Int roll = Utility.RandomInt(0, nOurs - 1)
+		; D1579: Collect puts the contracts of OurList first, so a roll below _cntA is a contract
+		Bool isContract = roll < _cntA
 		AoT_Contract c = cand[roll] as AoT_Contract
 		Bool ready = True
 		If steal
@@ -796,9 +848,20 @@ Quest Function PickFromBand(Int aiBand, ObjectReference akBoard, Int aiHall, Boo
 			c.Retire()
 			ready = c.WaitStopped()
 		EndIf
+		String kind = "mission"
+		If isContract
+			kind = "contract"
+		EndIf
 		If ready && StartOwn(cand[roll], akBoard, "pool=ours", abAbove)
+			If isContract
+				_nContracts += 1
+			Else
+				_nMissions += 1
+			EndIf
+			Debug.Trace("[AoT] Board draw: " + seen + " pick=" + c + " kind=" + kind + " offered contracts=" + _nContracts + " missions=" + _nMissions)
 			Return cand[roll]
 		EndIf
+		Debug.Trace("[AoT] Board draw: " + seen + " pick=" + c + " kind=" + kind + " not started")
 		MarkFailed(cand[roll])
 	EndWhile
 	Return None
@@ -1208,7 +1271,8 @@ Function OfferSituation(ObjectReference akBoard, Int aiHall)
 			EndIf
 			AoT_Contract twin = c.Counterpart as AoT_Contract
 			If twin && twin.IsRunning()
-				If twin.GetStage() >= 20
+				; D1748: an offer claimed by another mod's actor counts as taken
+				If twin.GetStage() >= 20 || AoT_Api.IsClaimed(twin as Quest)
 					Debug.Trace("[AoT] situation " + c + " skipped: counterpart " + twin + " taken")
 					Return
 				EndIf

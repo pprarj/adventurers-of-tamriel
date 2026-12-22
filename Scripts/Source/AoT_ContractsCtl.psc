@@ -115,6 +115,71 @@ Function ReleaseIsolation(AoT_ContractsCtl akCtl) Global
 	StorageUtil.FormListClear(None, "aot_bosscheck_tmp")
 EndFunction
 
+Bool Function GateClosed(Quest akQuest) Global
+	{Fase 22 etapa 3 (D1141): a contract whose archetype keyword is in contracts.json aot_gate_kw is offered only while the
+	GLOBAL of the same row in aot_gate_glob (Skyrim.esm) is 1. The Dragon contract (band S) waits for DragonsReturned
+	0x042851, set by the main quest at Dragon Rising, when the player is already Dragonborn. No row, no gate. A missing
+	global counts as closed.}
+	String path = ContractsPath()
+	Int row = JsonUtil.IntListFind(path, "aot_dun_quest", LocalId(akQuest))
+	If row < 0
+		Return False
+	EndIf
+	Int g = JsonUtil.IntListFind(path, "aot_gate_kw", JsonUtil.IntListGet(path, "aot_dun_kw", row))
+	If g < 0
+		Return False
+	EndIf
+	GlobalVariable gv = Game.GetFormFromFile(JsonUtil.IntListGet(path, "aot_gate_glob", g), "Skyrim.esm") as GlobalVariable
+	If !gv || gv.GetValue() < 1.0
+		Return True
+	EndIf
+	; D1769: the global opens the gate, a live place keeps it open. The Boss of a dragon lair is a child of an enable
+	; marker of the main quest, and the global can be 1 while no lair of the hold has its Boss: the draw then picked a
+	; contract whose Start() could only fail, every refresh
+	If !HasLivePlace(akQuest, row)
+		Debug.Trace("[AoT] gate " + akQuest + ": open, but no place of the hold has a live Boss; not drawn")
+		Return True
+	EndIf
+	Return False
+EndFunction
+
+Bool Function HasLivePlace(Quest akQuest, Int aiRow) Global
+	{Fase 22 etapa 44 (D1769): True when one place passes the conditions of the Dungeon alias that ForbidBossless rebuilds
+	(archetype keyword, hold, LocationHasRefType Boss, not in the forbidden list) and its Boss is not dead (D1636).}
+	AoT_ContractsCtl ctl = Get()
+	If !ctl || !ctl.Forbidden
+		Return True
+	EndIf
+	String path = ContractsPath()
+	Keyword kw = Game.GetFormFromFile(JsonUtil.IntListGet(path, "aot_dun_kw", aiRow), "Skyrim.esm") as Keyword
+	Location hold = Game.GetFormFromFile(JsonUtil.IntListGet(path, "aot_dun_hold", aiRow), "Skyrim.esm") as Location
+	LocationRefType bossType = Game.GetFormFromFile(0x0130F7, "Skyrim.esm") as LocationRefType
+	If !kw || !hold || !bossType
+		Return True
+	EndIf
+	Keyword[] kws = new Keyword[1]
+	kws[0] = kw
+	Form[] all = PO3_SKSEFunctions.GetAllForms(104, kws)
+	Int i = 0
+	While all && i < all.Length
+		Location l = all[i] as Location
+		If l && l.HasKeyword(kw) && (l == hold || hold.IsChild(l)) && l.HasRefType(bossType) && !InForbidden(ctl.Forbidden, l, hold) && !BossDead(l, bossType)
+			Return True
+		EndIf
+		i += 1
+	EndWhile
+	Return False
+EndFunction
+
+Bool Function BossDead(Location akLoc, LocationRefType akBossType) Global
+	{Fase 22 etapa 35 conserto 1 (D1636): True when the place is flagged cleared, or has Boss references and none of them
+	is alive. A place with no Boss reference at all is not dead here, and stays for ForbidBossless (D137, D145).}
+	If akLoc.IsCleared()
+		Return True
+	EndIf
+	Return akLoc.GetRefTypeDeadCount(akBossType) > 0 && akLoc.GetRefTypeAliveCount(akBossType) == 0
+EndFunction
+
 Int Function ForbidBossless(Quest akQuest) Global
 	{Fase 17 etapa 3 conserto 2 (D145): the Start() of a contract was refused and the engine already emptied its aliases.
 	The places the Dungeon alias could have taken are rebuilt from the same four conditions (contracts.json aot_dun_*: the
@@ -122,7 +187,8 @@ Int Function ForbidBossless(Quest akQuest) Global
 	One place: the refused Start() had only it, so its Boss did not fill. Two to 16: each one is tried alone by Start(),
 	the others forbidden for the try and given back; a place refused alone has no Boss to fill. If every place is refused
 	alone, or the board alias is empty, the cause is not a place and nothing is forbidden. Returns how many places joined
-	the list.}
+	the list. Fase 22 etapa 35 conserto 1 (D1636): a place whose Boss is dead, or that is cleared, is never a candidate and
+	is kept out of every try; with it, a single candidate is tried alone too.}
 	AoT_ContractsCtl ctl = Get()
 	AoT_Contract c = akQuest as AoT_Contract
 	If !ctl || !ctl.Forbidden || !c
@@ -156,11 +222,24 @@ Int Function ForbidBossless(Quest akQuest) Global
 	Location[] cand = new Location[16]
 	Int n = 0
 	Int over = 0
+	Location[] deadL = new Location[16]
+	Int dead = 0
 	Int i = 0
 	While i < all.Length
 		Location l = all[i] as Location
 		If l && l.HasKeyword(kw) && l.HasRefType(bossType) && (l == hold || hold.IsChild(l)) && !InForbidden(ctl.Forbidden, l, hold)
-			If n < cand.Length
+			If BossDead(l, bossType)
+				; Fase 22 etapa 35 conserto 1 (D1636): a place whose Boss exists and is dead, or that is cleared, is refused by
+				; the GetDead condition of the Target (D1633) and not for lack of a Boss; it is left out and comes back when
+				; the cell resets and the Boss is alive again
+				Debug.Trace("[AoT] boss check " + akQuest + ": " + l + " has a dead Boss or is cleared, not forbidden")
+				If dead < deadL.Length
+					deadL[dead] = l
+				Else
+					over += 1
+				EndIf
+				dead += 1
+			ElseIf n < cand.Length
 				cand[n] = l
 				n += 1
 			Else
@@ -169,13 +248,13 @@ Int Function ForbidBossless(Quest akQuest) Global
 		EndIf
 		i += 1
 	EndWhile
-	Debug.Trace("[AoT] boss check " + akQuest + " read=" + all.Length + " places=" + n + " over=" + over)
+	Debug.Trace("[AoT] boss check " + akQuest + " read=" + all.Length + " places=" + n + " over=" + over + " dead=" + dead)
 	If n == 0 || over > 0
 		Return 0
 	EndIf
 	Bool[] bad = new Bool[16]
 	Int nBad = 0
-	If n == 1
+	If n == 1 && dead == 0
 		bad[0] = True
 		nBad = 1
 	Else
@@ -188,6 +267,13 @@ Int Function ForbidBossless(Quest akQuest) Global
 					StorageUtil.FormListAdd(None, "aot_bosscheck_tmp", cand[j], False)
 				EndIf
 				j += 1
+			EndWhile
+			; D1636: the dead places stay out of each try too, or the Start() could take one and blame the place tried
+			Int d = 0
+			While d < dead
+				ctl.Forbidden.AddForm(deadL[d])
+				StorageUtil.FormListAdd(None, "aot_bosscheck_tmp", deadL[d], False)
+				d += 1
 			EndWhile
 			If akQuest.Start()
 				Debug.Trace("[AoT] boss check alone " + cand[k] + ": started, dungeon=" + c.DungeonLocation() + " target=" + c.TargetActor())
@@ -205,7 +291,7 @@ Int Function ForbidBossless(Quest akQuest) Global
 			ReleaseIsolation(ctl)
 			k += 1
 		EndWhile
-		If nBad == n
+		If nBad == n && n > 1
 			Debug.Trace("[AoT] boss check " + akQuest + ": every place refused alone, the cause is not a place; nothing forbidden")
 			Return 0
 		EndIf

@@ -145,7 +145,8 @@ String Function Unwrap(String asRaw)
 EndFunction
 
 Function Action(String asAction)
-	{The page's words: "ready-..", "esc" (Esc on the page), "close" (its button).}
+	{The page's words: "ready-..", "esc" (Esc on the page), "close" (its button), "guild" (the button on the
+	player's guild, D1313).}
 	If StringUtil.Find(asAction, "ready") == 0
 		If !_awaitingHello || !_payloadSent
 			Return
@@ -166,6 +167,16 @@ Function Action(String asAction)
 	EndIf
 	If asAction == "esc" || asAction == "close"
 		Close(asAction)
+		Return
+	EndIf
+	; Fase 22 etapa 12 (D1313): the button on the player's guild opens the guild page in place of the board
+	If asAction == "guild"
+		If !AoT_PlayerGuild.HasGuild()
+			Debug.Trace("[AoT] Ranking: guild page refused, no guild")
+			Return
+		EndIf
+		Close("guild")
+		AoT_GuildPage.OpenFrom("board")
 	EndIf
 EndFunction
 
@@ -181,7 +192,7 @@ Event OnKeyDown(Int aiKeyCode)
 EndEvent
 
 Function Close(String asVia)
-	{asVia: "esc", "close", "watchdog", "hello timeout" or "focus refused".}
+	{asVia: "esc", "close", "guild", "watchdog", "hello timeout" or "focus refused".}
 	If _closing
 		Return
 	EndIf

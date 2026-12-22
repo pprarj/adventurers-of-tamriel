@@ -12,7 +12,7 @@
   THE CONTRACT with AoT_Card.psc: AoTOnPortrait (payload in), AoTPortraitAction ("ready-..", "confirm|<background>|<helmet>",
   "retake|<helmet>", "cancel", "close"), AoTPortraitLog ("ack|..", "photo|..", "alpha|..", "tiles|..", "why|..", "lang|..", "text|..", "js-error"). Payload keys: p_name, hotkey,
   p_current (the confirmed file, or empty), p_new (a capture not yet confirmed, or empty), p_bg (the confirmed
-  background, 0 to 3), p_reason (the code of why the last capture was refused, reason.<code>
+  background, 0 to 3), p_guild (D1821: 1 shows the Guild tab), p_reason (the code of why the last capture was refused, reason.<code>
   in the texts, or empty), p_lang (the language, D610), p_helmet (D317: 0 the portrait is taken
   without the helmet, 1 with it; changing it takes the portrait again, as "take another").
 
@@ -38,6 +38,13 @@
   #stagebox.ready { opacity:1; }
   .cin { font-family:"AoT Cinzel", Georgia, serif; }
   .abs { position:absolute; }
+  /* D1821: the two tabs of the portrait page and the guild page, folder tabs on the top edge of the sheet (inside it, so they
+     open and close with it), shown only
+     with a guild to show (portrait: p_guild|1; guild page: tabs|1) */
+  #ftabs { left:40px; top:-34px; height:35px; white-space:nowrap; display:none; z-index:2; }
+  #ftabs.on { display:block; }
+  .ftab { display:inline-block; vertical-align:bottom; max-width:300px; overflow:hidden; text-overflow:ellipsis; margin-right:6px; padding:8px 22px 7px; border:1px solid #4a3220; border-bottom:none; border-radius:4px 4px 0 0; background:#b9a170; color:#4a3220; font-size:14px; letter-spacing:2px; cursor:pointer; }
+  .ftab.sel { background:#dcc590; cursor:default; padding-bottom:8px; margin-bottom:-1px; }
   #sheet { position:absolute; left:0; top:0; width:900px; height:560px; box-sizing:border-box; background:#dcc590; border:1px solid #4a3220; outline:3px double #4a3220; outline-offset:-9px; }
   #ptitle { left:40px; right:40px; white-space:nowrap; overflow:hidden; top:30px; text-align:center; font-size:24px; font-weight:700; letter-spacing:3px; }
   #psub { left:40px; right:40px; white-space:nowrap; overflow:hidden; top:62px; text-align:center; font-size:14px; font-style:italic; }
@@ -95,6 +102,7 @@
     <div id="buttons" class="abs">
       <span id="bretake" class="btn cin" data-t="portrait.retake"></span><span id="bcancel" class="btn cin" data-t="portrait.cancel"></span><span id="bconfirm" class="btn main cin" data-t="portrait.confirm"></span>
     </div>
+    <div id="ftabs" class="abs cin"><span id="tportrait" class="ftab sel" data-t="tab.portrait"></span><span id="tguild" class="ftab" data-t="tab.guild"></span></div>
   </div>
 </div>
 
@@ -105,6 +113,8 @@
   // The English of the page: every text it draws, by key. lang/ENGLISH.css holds the same pairs for the translator.
   var EN = {
     "portrait.title": "PORTRAIT",
+    "tab.portrait": "PORTRAIT",
+    "tab.guild": "GUILD",
     "portrait.subtitle": "Your portrait, and the background behind it on the adventurer card",
     "portrait.helmet": "HELMET",
     "portrait.helmet.off": "OFF",
@@ -318,10 +328,15 @@
   if (document.fonts && document.fonts.ready) { document.fonts.ready.then(function () { if (S["p_name"] !== undefined) { fitOver = []; fitCut = []; fitLabels(); } }); }
   function val(key) { return S[key] === undefined ? "" : String(S[key]); }
   function okFile(f) { return /^[A-Za-z0-9_\-]+\.png$/.test(f); }
+  function tabsOn() { return S["p_guild"] === "1"; }
   function fit() {
-    var w = window.innerWidth || 940, h = window.innerHeight || 600;
-    var s = Math.min(w / 940, h / 600, 1.5);
+    // D1821: with the tabs the sheet goes 18 px down and the page needs 40 px more height
+    var tabs = tabsOn(), hh = tabs ? 640 : 600;
+    var w = window.innerWidth || 940, h = window.innerHeight || hh;
+    var s = Math.min(w / 940, h / hh, 1.5);
     var t = "scale(" + s + ")", c = byId("stagebox");
+    c.style.marginTop = tabs ? "-262px" : "";
+    byId("ftabs").className = "abs cin" + (tabs ? " on" : "");
     c.style.webkitTransform = t; c.style.transform = t;
   }
 
@@ -443,6 +458,8 @@
     helmet = n;
     act("retake|" + helmet);
   }
+  // D1822: the Guild tab hands the page over to the guild page (AoT_Card.PortraitToGuild)
+  byId("tguild").onclick = function () { if (tabsOn()) { act("tab|guild"); } };
   byId("hoff").onclick = function () { setHelmet(0); };
   byId("hon").onclick = function () { setHelmet(1); };
 
@@ -475,7 +492,8 @@
       if (back !== null) { back.fn("ready-" + back.via); }
       send("AoTPortraitLog", "ack|" + String(payload).split("\n").length + "|" + String(payload).length +
         "|shown=" + (photo === "" ? "none" : photo) + "|new=" + (okFile(val("p_new")) ? 1 : 0) + "|bg=" + picked +
-        "|reason=" + (val("p_reason") === "" ? 0 : 1) + "|helmet=" + helmet + "|tiles=" + byId("tiles").getElementsByClassName("tile").length);
+        "|reason=" + (val("p_reason") === "" ? 0 : 1) + "|helmet=" + helmet + "|tiles=" + byId("tiles").getElementsByClassName("tile").length +
+        "|tabs=" + (tabsOn() ? 1 : 0));
     } catch (err) {
       byId("stagebox").className = "";
       send("AoTPortraitLog", "render error: " + err.message);

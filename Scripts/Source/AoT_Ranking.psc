@@ -73,7 +73,7 @@ String Function _PlayerLine(Int aiPos, Int aiScore) Global
 EndFunction
 
 String Function _MineLine(Int aiPos, Int aiPts) Global
-	Return "g|pos=" + aiPos + "|name=" + AoT_PlayerGuild.GuildName() + "|pts=" + aiPts + "|u=0|me=1"
+	Return "g|pos=" + aiPos + "|name=" + AoT_PlayerGuild.OwnName() + "|pts=" + aiPts + "|u=0|me=1"
 EndFunction
 
 String Function Payload(String asLang) Global
@@ -84,8 +84,10 @@ String Function Payload(String asLang) Global
 	String text = "r_lang|" + asLang + eol
 	Int[] keys = GuildKeys()
 	; D566: the player's guild stands where its points put it, above a guild with as many (as the player among the names)
-	Bool mine = AoT_PlayerGuild.HasGuild()
-	Int mpts = AoT_PlayerGuild.Points()
+	; Fase 22 etapa 10 (D1269): the own guild gets its own line; a joined NPC guild is its line of the board, marked
+	Bool mine = AoT_PlayerGuild.HasOwn()
+	Int mpts = AoT_PlayerGuild.OwnPoints()
+	Int joined = AoT_PlayerGuild.JoinedIdx()
 	Int pos = 0
 	Int i = 0
 	While i < keys.Length
@@ -103,7 +105,7 @@ String Function Payload(String asLang) Global
 			lead = "|lead=" + AoT_Guilds.LeaderName()
 		EndIf
 		pos += 1
-		text += "g|pos=" + pos + "|name=" + AoT_Guilds.GuildName(idx) + "|pts=" + (keys[i] / 64) + "|u=" + u + "|me=0" + lead + eol
+		text += "g|pos=" + pos + "|name=" + AoT_Guilds.GuildName(idx) + "|pts=" + (keys[i] / 64) + "|u=" + u + "|me=" + ((idx == joined) as Int) + lead + eol
 		i += 1
 	EndWhile
 	If mine
@@ -114,14 +116,7 @@ String Function Payload(String asLang) Global
 	Int score = AoT_Guilds.Score()
 	Int board = Board()
 	Int[] rk = NameKeys()
-	Int position = 1
-	i = 0
-	While i < rk.Length
-		If rk[i] / 64 > score
-			position += 1
-		EndIf
-		i += 1
-	EndWhile
+	Int position = PositionIn(rk, score)
 	Bool inside = position <= board
 	Bool placed = !inside
 	Int shown = 0
@@ -155,14 +150,51 @@ String Function Payload(String asLang) Global
 	Return text
 EndFunction
 
+Int Function PositionIn(Int[] akNames, Int aiScore) Global
+	{D1166: the place of a score among the names of the board, 1 + the names with more points, never in a tie above a
+	name (D553). Pure: it counts the array it is given.}
+	Int position = 1
+	Int i = 0
+	While i < akNames.Length
+		If akNames[i] / 64 > aiScore
+			position += 1
+		EndIf
+		i += 1
+	EndWhile
+	Return position
+EndFunction
+
+Int Function PlayerPosition() Global
+	{D1166: the player's place as the last count left it. It does not run Tally: the number moves when the player enters a
+	guild hall or opens the board (the author accepted it, 2026-12-15); the points are read live. 0 when no name was ever
+	counted (no hall entry in this save), so a card never says place 1 of nobody.}
+	Int[] rk = NameKeys()
+	If rk.Length == 0
+		Return 0
+	EndIf
+	Return PositionIn(rk, AoT_Guilds.Score())
+EndFunction
+
+String Function CardLines() Global
+	{D1166: c_rk_pos (the place, empty before the first count) and c_rk_pts (the ranking points of the player), always sent.}
+	String eol = StringUtil.AsChar(10)
+	Int pos = PlayerPosition()
+	If pos <= 0
+		Return "c_rk_pos|" + eol + "c_rk_pts|" + eol
+	EndIf
+	Return "c_rk_pos|" + pos + eol + "c_rk_pts|" + AoT_Guilds.Score() + eol
+EndFunction
+
 Function ShowPlain(String asWhy) Global
 	{No panel, or the panel refused (D554): a message box with the first ten lines of the guild board.}
 	AoT_Guilds.Tally("board")
 	Int[] keys = GuildKeys()
 	String eol = StringUtil.AsChar(10)
 	String text = AoT_Core.T("$AoT_Rank_PlainTitle", "Guild rankings") + eol
-	Bool mine = AoT_PlayerGuild.HasGuild()
-	Int mpts = AoT_PlayerGuild.Points()
+	; Fase 22 etapa 10 (D1269): the own guild gets its own line; a joined NPC guild is its line of the board, marked
+	Bool mine = AoT_PlayerGuild.HasOwn()
+	Int mpts = AoT_PlayerGuild.OwnPoints()
+	Int joined = AoT_PlayerGuild.JoinedIdx()
 	Int total = keys.Length
 	If mine
 		total += 1
@@ -177,13 +209,15 @@ Function ShowPlain(String asWhy) Global
 	While line < n
 		If mine && (i >= keys.Length || keys[i] / 64 <= mpts)
 			line += 1
-			text += eol + line + ". " + AoT_Core.T2("$AoT_Rank_PlainLine{}{}", "{} - {} points", AoT_Core.T1("$AoT_Rank_PlainMine{}", "{} (your guild)", AoT_PlayerGuild.GuildName()), "" + mpts)
+			text += eol + line + ". " + AoT_Core.T2("$AoT_Rank_PlainLine{}{}", "{} - {} points", AoT_Core.T1("$AoT_Rank_PlainMine{}", "{} (your guild)", AoT_PlayerGuild.OwnName()), "" + mpts)
 			mine = False
 		Else
 			Int idx = keys[i] % 64
 			String name = AoT_Guilds.GuildName(idx)
 			If idx == 0
 				name = AoT_Core.T1("$AoT_Rank_UnregisteredLed{}", "Unregistered (led by {})", AoT_Guilds.LeaderName())
+			ElseIf idx == joined
+				name = AoT_Core.T1("$AoT_Rank_PlainMine{}", "{} (your guild)", name)
 			EndIf
 			line += 1
 			text += eol + line + ". " + AoT_Core.T2("$AoT_Rank_PlainLine{}{}", "{} - {} points", name, "" + (keys[i] / 64))

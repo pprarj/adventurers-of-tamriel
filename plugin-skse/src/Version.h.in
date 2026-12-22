@@ -1,0 +1,16 @@
+// Version.h.in - TEMPLATE. CMake generates Version.h from this file with the
+// numbers of project(... VERSION x.y.z ...) in CMakeLists.txt.
+
+#pragma once
+
+#include <cstdint>
+
+namespace AoT::Version
+{
+	inline constexpr std::uint32_t kMajor = @PROJECT_VERSION_MAJOR@;
+	inline constexpr std::uint32_t kMinor = @PROJECT_VERSION_MINOR@;
+	inline constexpr std::uint32_t kPatch = @PROJECT_VERSION_PATCH@;
+	inline constexpr auto kString = "@PROJECT_VERSION@";
+	// Name of the DLL and of its log file (AdventurersOfTamriel.log).
+	inline constexpr auto kProjectName = "@PROJECT_NAME@";
+}

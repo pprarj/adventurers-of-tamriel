@@ -48,6 +48,9 @@ EndFunction
 
 FormList Function Adventurers() Global
 	{The 76 hall adventurers (NPC_ bases), append-only. None without the guilds plugin: no affiliation then.}
+	If !Game.IsPluginInstalled("AdventurersOfTamriel_Guilds.esp")
+		Return None
+	EndIf
 	Return Game.GetFormFromFile(0x000800, "AdventurersOfTamriel_Guilds.esp") as FormList
 EndFunction
 
@@ -233,6 +236,96 @@ Int Function _RandomLive(Int[] akGuilds) Global
 	Return 0
 EndFunction
 
+Int Function _RandomLiveExcept(Int[] akGuilds, Int aiNot) Global
+	{Fase 22 etapa 10 (D1271): a live NPC guild at random other than aiNot (the guild the player joined); 0 when none.}
+	Int m = 0
+	Int i = 1
+	While i < akGuilds.Length
+		If _State(akGuilds[i]) == 1 && i != aiNot
+			m += 1
+		EndIf
+		i += 1
+	EndWhile
+	If m == 0
+		Return 0
+	EndIf
+	Int r = Utility.RandomInt(0, m - 1)
+	i = 1
+	While i < akGuilds.Length
+		If _State(akGuilds[i]) == 1 && i != aiNot
+			If r == 0
+				Return i
+			EndIf
+			r -= 1
+		EndIf
+		i += 1
+	EndWhile
+	Return 0
+EndFunction
+
+; ---------------------------------------------------------------------------
+; One guild of the catalogue, for the player's affiliation (Fase 22 etapa 10, D1261, D1266, D1267)
+; ---------------------------------------------------------------------------
+
+Int Function GuildState(Int aiGuild) Global
+	{0 never seen, 1 live, 2 gone; 0 for a bad index or a save never seeded.}
+	If aiGuild < 0 || aiGuild >= StorageUtil.IntListCount(None, "aot_gld")
+		Return 0
+	EndIf
+	Return _State(StorageUtil.IntListGet(None, "aot_gld", aiGuild))
+EndFunction
+
+Int Function GuildPoints(Int aiGuild) Global
+	If aiGuild < 0 || aiGuild >= StorageUtil.IntListCount(None, "aot_gld")
+		Return 0
+	EndIf
+	Return _Points(StorageUtil.IntListGet(None, "aot_gld", aiGuild))
+EndFunction
+
+Int Function GuildPosition(Int aiGuild) Global
+	{The 1-based place of a live guild on the board (the Unregistered counted, as the board shows them); 0 otherwise.}
+	Int[] g = _Read("aot_gld", GuildCount(), _Pack(0, 1, 0))
+	If aiGuild < 0 || aiGuild >= g.Length
+		Return 0
+	EndIf
+	Int[] pos = _Positions(g)
+	Return pos[aiGuild]
+EndFunction
+
+Int Function GuildMembers(Int aiGuild) Global
+	{The living hall adventurers of the guild (the player not counted).}
+	FormList fl = Adventurers()
+	Int na = 0
+	If fl
+		na = fl.GetSize()
+	EndIf
+	If na == 0
+		Return 0
+	EndIf
+	Return _LiveMembers(_Read("aot_gld_adv", na, 1), _Alive(fl, na), aiGuild)
+EndFunction
+
+Int Function AddGuildPoints(Int aiGuild, Int aiDelta) Global
+	{D1267: what the player earns or loses goes to the guild joined, floor 0. Returns the guild's points.}
+	If aiGuild <= 0 || aiDelta == 0 || !AoT_Core._CanWrite()
+		Return GuildPoints(aiGuild)
+	EndIf
+	Int[] g = _Read("aot_gld", GuildCount(), _Pack(0, 1, 0))
+	If aiGuild >= g.Length
+		Return 0
+	EndIf
+	Int old = _Points(g[aiGuild])
+	Int pts = old + aiDelta
+	If pts < 0
+		pts = 0
+	EndIf
+	g[aiGuild] = _Pack(_State(g[aiGuild]), (g[aiGuild] / 8) % 8, pts)
+	_Write("aot_gld", g)
+	Int[] pos = _Positions(g)
+	Debug.Trace("[AoT] Guilds: joined add idx=" + aiGuild + " name=" + GuildName(aiGuild) + " delta=" + aiDelta + " pts=" + old + "->" + pts + " position=" + pos[aiGuild])
+	Return pts
+EndFunction
+
 Int[] Function _Alive(FormList akList, Int aiCount) Global
 	{1 for an adventurer whose base never died (GetDeadCount, D545), 0 otherwise.}
 	Int[] a = Utility.CreateIntArray(aiCount, 0)
@@ -344,6 +437,9 @@ Function Tally(String asWhy) Global
 	Int period = _Period()
 	Int periods = Math.Floor((now - last) / period)
 	If periods <= 0
+		; Fase 22 etapa 11 (D1284, D1286): the month of the allowance and the bonus by place are read at every count
+		AoT_GuildPerks.Allowance(asWhy)
+		AoT_GuildPerks.SyncPlayer("tally")
 		Return
 	EndIf
 	If !AoT_Core._CanWrite()
@@ -366,6 +462,9 @@ Function Tally(String asWhy) Global
 	Int[] adv = _Read("aot_gld_adv", na, 1)
 	Int[] alive = _Alive(fl, na)
 	Int[] before = _Positions(g)
+	; Fase 22 etapa 10 (D1270): the guild the player joined never leaves the board through this count
+	Int joined = AoT_PlayerGuild.JoinedIdx()
+	String spared = ""
 	String gone = ""
 	Int i = 0
 	String surged = ""
@@ -374,8 +473,12 @@ Function Tally(String asWhy) Global
 		i = 1
 		While i < n
 			If _State(g[i]) == 1 && _LiveMembers(adv, alive, i) == 0
-				gone = _Join(gone, GuildName(i) + "(reason=members)")
-				surged = _Join(surged, _Replace(g, adv, alive, i))
+				If i == joined
+					spared = _Join(spared, GuildName(i) + "(reason=members)")
+				Else
+					gone = _Join(gone, GuildName(i) + "(reason=members)")
+					surged = _Join(surged, _Replace(g, adv, alive, i))
+				EndIf
 			EndIf
 			i += 1
 		EndWhile
@@ -414,8 +517,12 @@ Function Tally(String asWhy) Global
 				StorageUtil.SetIntValue(None, "aot_gld_bottom_n", 1)
 			EndIf
 			If StorageUtil.GetIntValue(None, "aot_gld_bottom_n", 0) >= bottomRun
-				gone = _Join(gone, GuildName(low) + "(reason=bottom)")
-				surged = _Join(surged, _Replace(g, adv, alive, low))
+				If low == joined
+					spared = _Join(spared, GuildName(low) + "(reason=bottom)")
+				Else
+					gone = _Join(gone, GuildName(low) + "(reason=bottom)")
+					surged = _Join(surged, _Replace(g, adv, alive, low))
+				EndIf
 				StorageUtil.UnsetIntValue(None, "aot_gld_bottom")
 				StorageUtil.UnsetIntValue(None, "aot_gld_bottom_n")
 			EndIf
@@ -438,7 +545,15 @@ Function Tally(String asWhy) Global
 		i += 1
 	EndWhile
 	Int ms = ((Utility.GetCurrentRealTime() - t0) * 1000.0) as Int
-	Debug.Trace("[AoT] Guilds: tally why=" + asWhy + " days=" + (now - last) + " periods=" + periods + " ran=" + run + " live=" + _CountLive(g) + " members=" + member + " rose=[" + rose + "] gone=[" + gone + "] new=[" + surged + "] retired=[" + retired + "] ms=" + ms)
+	Debug.Trace("[AoT] Guilds: tally why=" + asWhy + " days=" + (now - last) + " periods=" + periods + " ran=" + run + " live=" + _CountLive(g) + " members=" + member + " rose=[" + rose + "] gone=[" + gone + "] new=[" + surged + "] retired=[" + retired + "] joined=" + joined + " spared=[" + spared + "] ms=" + ms)
+	; Fase 22 etapa 10: a joined guild off the board by another path takes the player out (D1270); then the invitation,
+	; one draw per period that ran (D1263, D1264)
+	AoT_PlayerGuild.GuildGone(g)
+	AoT_PlayerGuild.ExpireInvite("tally")
+	AoT_PlayerGuild.InviteDraw(g, run, asWhy)
+	; Fase 22 etapa 11 (D1284, D1286): the allowance by the place this count left, then the bonus of that place
+	AoT_GuildPerks.Allowance(asWhy)
+	AoT_GuildPerks.SyncPlayer("tally")
 EndFunction
 
 String Function _Replace(Int[] akGuilds, Int[] akAdv, Int[] akAlive, Int aiGone) Global

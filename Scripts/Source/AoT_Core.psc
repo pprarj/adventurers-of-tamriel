@@ -617,7 +617,10 @@ EndFunction
 Int Function CardKey() Global
 	{DirectInput scancode of the card key; 65 (F7) by default.}
 	Int k = StorageUtil.GetIntValue(None, "aot_opt_card_key", 65)
-	If k < 1 || k > 255
+	If k == -1
+		; D1960: the player cleared the key in the settings page - the card has no key
+		Return -1
+	ElseIf k < 1 || k > 255
 		Return 65
 	EndIf
 	Return k
@@ -626,7 +629,10 @@ EndFunction
 Int Function PortraitKey() Global
 	{D144: DirectInput scancode of the portrait key; 66 (F8) by default. Its modifier is PortraitModifier() (D1086).}
 	Int k = StorageUtil.GetIntValue(None, "aot_opt_portrait_key", 66)
-	If k < 1 || k > 255
+	If k == -1
+		; D1960: cleared in the settings page - the portrait has no key
+		Return -1
+	ElseIf k < 1 || k > 255
 		Return 66
 	EndIf
 	Return k
@@ -639,6 +645,18 @@ Int Function CardModifier() Global
 		Return 0
 	EndIf
 	Return m
+EndFunction
+
+Bool Function ModifierHeld(Int aiMod) Global
+	{D1961: True when the modifier aiMod (1 Shift, 2 Ctrl, 3 Alt) is held, left or right; always True with 0.}
+	If aiMod == 1
+		Return Input.IsKeyPressed(42) || Input.IsKeyPressed(54)
+	ElseIf aiMod == 2
+		Return Input.IsKeyPressed(29) || Input.IsKeyPressed(157)
+	ElseIf aiMod == 3
+		Return Input.IsKeyPressed(56) || Input.IsKeyPressed(184)
+	EndIf
+	Return True
 EndFunction
 
 Bool Function CardModifierHeld() Global

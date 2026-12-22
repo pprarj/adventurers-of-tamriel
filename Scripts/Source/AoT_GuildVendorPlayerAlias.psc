@@ -67,12 +67,17 @@ EndFunction
 Event OnMenuOpen(String asMenuName)
 	If asMenuName == "Dialogue Menu"
 		AoT_ContractCourier.ProbeFetch()
+		; Fase 22 etapa 47 (D1816): the register topic sees the companions of now
+		AoT_PlayerGuild.SyncNewGlobal("talk open")
 	EndIf
 EndEvent
 
 Event OnMenuClose(String asMenuName)
 	If asMenuName == "Loading Menu"
 		TryHere()
+	ElseIf asMenuName == "Dialogue Menu"
+		; D1816: a companion taken (or sent away) in this talk counts at the next one
+		AoT_PlayerGuild.SyncNewGlobal("talk close")
 	EndIf
 EndEvent
 
@@ -371,8 +376,13 @@ EndFunction
 
 Function StockFile(String asPath, Int aiRank)
 	{The lines of one stock file whose rank is at most aiRank: each item topped up to its quantity. A line whose plugin
-	is not loaded, whose form is not found or that is malformed is skipped and logged.}
+	is not loaded, whose form is not found or that is malformed is skipped and logged. Fase 22 etapa 6 (D1204): two
+	optional lists, read only when the file has them - aot_stock_requires (a plugin that must be installed, "" for
+	none: the Matter of a skill tree) and aot_stock_skill (a guild skill id, 0 for none: its book is sold only while
+	the skill can run here and is not learned yet).}
 	Int n = JsonUtil.StringListCount(asPath, "aot_stock_plugin")
+	Bool hasReq = JsonUtil.StringListCount(asPath, "aot_stock_requires") == n
+	Bool hasSkill = JsonUtil.IntListCount(asPath, "aot_stock_skill") == n
 	If n <= 0
 		AoT_Core.Log("[AoT] Vendor: stock file " + asPath + " has no line " + JsonUtil.GetErrors(asPath))
 		Return
@@ -389,8 +399,23 @@ Function StockFile(String asPath, Int aiRank)
 			_skipped += 1
 			AoT_Core.Log("[AoT] Vendor: " + asPath + " line " + i + " malformed (" + plugin + " " + id + " rank " + r + " qty " + qty + "), skipped")
 		ElseIf r <= aiRank
+			String req = ""
+			If hasReq
+				req = JsonUtil.StringListGet(asPath, "aot_stock_requires", i)
+			EndIf
+			Int skill = 0
+			If hasSkill
+				skill = JsonUtil.IntListGet(asPath, "aot_stock_skill", i)
+			EndIf
 			If !AoT_Core.RankBonusOn() && AoT_Shop.IsBoostLine(plugin, fid)
 				_skipped += 1
+			ElseIf req != "" && !Game.IsPluginInstalled(req)
+				_skipped += 1
+				AoT_Core.Log("[AoT] Vendor: " + asPath + " line " + i + " " + plugin + " " + id + ": needs " + req + ", skipped")
+			ElseIf skill > 0 && (!AoT_Skills.Supported(skill) || AoT_Skills.Learned(skill) || !AoT_Skills.MatterInstalled(skill))
+				; D1716: the manual is sold while the Matter of its family is installed, started or not
+				_skipped += 1
+				AoT_Core.Log("[AoT] Vendor: " + asPath + " line " + i + " skill " + skill + ": supported=" + AoT_Skills.Supported(skill) + " learned=" + AoT_Skills.Learned(skill) + " matter_installed=" + AoT_Skills.MatterInstalled(skill) + ", skipped")
 			ElseIf !Game.IsPluginInstalled(plugin)
 				_skipped += 1
 				AoT_Core.Log("[AoT] Vendor: " + asPath + " line " + i + " " + plugin + " " + id + ": plugin absent, skipped")

@@ -7,9 +7,10 @@
   The ranking board of the guild halls (Fase 19 etapa 10, D550 to D559). Two tabs: the guilds (place, name, points; the
   Unregistered marked as the adventurers of no guild) and the adventurers (the names on the board with rank, hold and
   guild; the player among them when inside, and below the list the player's points and what is missing to reach the
-  last place when outside). Read only: the page shows and closes.
+  last place when outside). Read only: the page shows and closes; the row of the player's guild carries a button that
+  opens the guild page (Fase 22 etapa 12, D1313).
 
-  THE CONTRACT with AoT_RankingBoard.psc: AoTOnRanking (payload in), AoTRankingAction ("ready-..", "esc", "close"),
+  THE CONTRACT with AoT_RankingBoard.psc: AoTOnRanking (payload in), AoTRankingAction ("ready-..", "esc", "close", "guild"),
   AoTRankingLog ("ack|..", "rows|..", "lang|..", "text|..", "js-error"). Payload lines (AoT_Ranking.psc): r_lang|<code>;
   g|pos=|name=|pts=|u=|lead= (lead only on the Unregistered, D969); n|pos=|name=|rank=|hold=|guild=|pts=|me=; me|score=|position=|in=|gap=|last=|board=.
 
@@ -55,6 +56,7 @@
   tr.unreg td .lead { margin-left:8px; font-size:11px; }
   tr.unreg td .tag { font-style:normal; font-family:"AoT Cinzel", Georgia, serif; font-size:10px; letter-spacing:1px; margin-left:8px; padding:0 5px; border:1px solid #6b4f35; }
   tr.me td { color:#8e1e17; font-weight:bold; background:rgba(142,30,23,0.08); }
+  tr.me td .view { font-family:"AoT Cinzel", Georgia, serif; font-weight:500; font-size:10px; letter-spacing:1px; margin-left:10px; padding:1px 7px; border:1px solid #8e1e17; background:#8e1e17; color:#dcc590; cursor:pointer; }
   .none { opacity:0.55; }
   #empty { left:50px; right:50px; top:220px; text-align:center; font-size:15px; font-style:italic; display:none; }
 
@@ -105,6 +107,7 @@
     "rank.foot.in": "You are in place {position} with {score} ranking points.",
     "rank.foot.out": "You have {score} ranking points. The last place of the board has {last}: {gap} more to enter it.",
     "rank.close": "CLOSE",
+    "rank.view": "OPEN",
     "hold.whiterun": "Whiterun",
     "hold.markarth": "The Reach",
     "hold.windhelm": "Eastmarch",
@@ -297,6 +300,8 @@
       // D969: the leader of the Unregistered, by the end of the main quest
       if (u && g.lead) { name += "<span class=\"lead\">" + esc(tx("rank.unregistered.leader", { name: g.lead })) + "</span>"; }
       // D566: the player's own guild stands out as the player does among the names (tr.me)
+      // D1313: the player's guild row opens the guild page
+      if (!u && g.me === "1") { name += "<span class=\"view\" id=\"bview\">" + esc(tx("rank.view")) + "</span>"; }
       s += "<tr" + (u ? " class=\"unreg\"" : (g.me === "1" ? " class=\"me\"" : "")) + "><td class=\"num\">" + int(g.pos) + "</td><td>" + name + "</td><td class=\"num\">" + int(g.pts) + "</td></tr>";
     }
     byId("list").innerHTML = s + "</table>";
@@ -344,6 +349,10 @@
     send("AoTRankingAction", word);
   }
   byId("bclose").onclick = function () { closeBy("close"); };
+  byId("list").onclick = function (ev) {
+    var e = ev || window.event, t = e.target || e.srcElement;
+    if (t && t.id === "bview") { send("AoTRankingLog", "view|guild"); closeBy("guild"); }
+  };
 
   // D631: what Papyrus calls never throws back into the engine
   window.AoTOnRanking = function (payload) {

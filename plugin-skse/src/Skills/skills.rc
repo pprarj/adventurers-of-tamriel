@@ -1,0 +1,11 @@
+// Pose banks of the skills, embedded in the DLL (D1214). The id is
+// 100 * skill id + bank; src/Skills/Pose/Resource.h names them.
+401 RCDATA "CrosscutFlurry/poses.bin"
+501 RCDATA "StormfireLunge/poses.bin"
+502 RCDATA "StormfireLunge/spin_poses.bin"
+503 RCDATA "StormfireLunge/first_person_poses.bin"
+504 RCDATA "StormfireLunge/first_person_spin.bin"
+601 RCDATA "StillbladeCounter/poses.bin"
+701 RCDATA "FaultlineSlam/poses.bin"
+801 RCDATA "ElementalConvergence/poses.bin"
+1001 RCDATA "ArcaneLift/poses.bin"

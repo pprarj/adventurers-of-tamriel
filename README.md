@@ -3,7 +3,7 @@
 An adventurers' guild for Skyrim: a branch of the guild in every hold, a board of ranked contracts from F to S, and
 promotion earned through points and proof.
 
-**Status: released.** Version 1.5.2 is on Nexus Mods:
+**Status: released.** Version 1.6.0 is on Nexus Mods:
 https://www.nexusmods.com/skyrimspecialedition/mods/194936
 
 ## What the mod does
@@ -23,9 +23,13 @@ What the base mod needs, from the scripts it contains:
 - SKSE
 - PapyrusUtil SE (the saved state and the tables)
 - powerofthree's Papyrus Extender (the contracts that ask you to clear a place)
-- Lodestone 1.14.0 or newer (the adventurer card, its portrait and the perk purchase go through it)
+- Lodestone 1.15.0 or newer (the adventurer card, its portrait, the perk purchase and the guild skills go through it)
 - Prisma UI (the card's panel; Magelight UI is the secondary backend)
 - SkyUI (the settings page)
+- Address Library for SKSE Plugins (AdventurersOfTamriel.dll, the guild skills)
+- Optional: Agility Matters. The guild vendor sells the manuals of the dagger and bow skills only when it is installed
+- Optional: Open Animation Replacer. Arrow Spray plays through it; without it the manual of that skill is never on sale
+- Optional: SKSE Menu Framework. Only when neither Prisma UI nor Magelight UI can draw the card, the card is a plain list in its window (rank, points, guild, ranking) instead of a message box; a click anywhere closes it. It needs Address Library and SSE Engine Fixes, as the framework does
 
 The adventurer card and its settings page are part of the base mod, not an option: the main plugin carries the two quests
 that start them, so a game without Lodestone, a panel framework and SkyUI loses the card and the settings page.
@@ -45,7 +49,12 @@ A small read-only interface (your rank, any guild member's rank, the points) is 
 
 ## License
 
-No license has been chosen yet. One will be added before the first outside contribution is accepted.
+The code in this repository is licensed under the GNU General Public License v3.0 (GPL-3.0). The full text is in
+[LICENSE](LICENSE).
+
+The license covers the code in this repository. It does not cover the mod's art assets (meshes, textures, sounds),
+which are not part of this repository. The fonts in `Panel/fonts/` stay under the SIL Open Font License that comes
+with them.
 
 ## What is in this repository, and what is not
 

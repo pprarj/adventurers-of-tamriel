@@ -1,0 +1,759 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Adventurers of Tamriel - guild page</title>
+<!--
+  The guild page (Fase 22 etapa 12, D1301 to D1320). Three states, by the guild the player is in: the own guild (the
+  numbers, the registered members, the deadline, the guild-only missions), a guild of the board the player joined (the
+  numbers and when the player may leave), and no guild (the open invitation or how one comes, and what founding needs).
+  The first two show the gains of the guild too: the bonus, the allowance and the protection, each as the settings
+  page leaves it. Two actions, each in two steps: disband the own guild, leave a joined one.
+
+  THE CONTRACT with AoT_GuildPage.psc: AoTOnGuild (payload in), AoTGuildAction ("ready-..", "esc", "close",
+  "disband", "leave", "tab|portrait"), AoTGuildLog ("ack|..", "rows|..", "lang|..", "text|..", "confirm|..", "js-error"). Payload lines
+  (D1303): r_lang|<code>; st|own|joined|none;
+  g|name=|hold=|pos=|pts=|n=|days=|min=|cap=|mgr=|left=|go=|gocap= (own) or g|name=|hold=|pos=|pts=|n=|days=|wait=|js=|go=|gocap= (joined);
+  m|name=|lvl=|hold=|dead=|here= (one per registered member); b|on=|n=|top=|list=key=val;..; a|on=|pct=|gold=|next=|days=;
+  p|on=|chance=|n=; inv|name=|days=; f|member=|rank=|mine=|ok=|price=|need=|pct=; tabs|1 (D1821: opened from the
+  portrait page, the two tabs).
+
+  THE HANDSHAKE is the board's: the page announces itself with AoTGuildAction("ready-..") as soon as it loads and
+  again after every payload; Papyrus asks for the focus only after that. Esc and the close button close the page.
+
+  Written for the engines of Lodestone's WebUI bridge, Prisma UI and Magelight UI: ES5 only, className only, no
+  external request. The finish is the board's: flat paper #dcc590, one brown ink, Cinzel for the titles, the crests of
+  the card. Motion (D1309): the sheet opens as a modal (transitions.dev, modal open), a new payload cross-fades the
+  body, the confirmation rises in the foot; all of it off under prefers-reduced-motion.
+-->
+<style>
+  /* Cinzel draws Latin (latin + latin-ext); Cormorant SC fills Cyrillic in the same family (D770). */
+  @font-face { font-family: "AoT Cinzel"; font-weight: 500; src: url("fonts/cinzel-latin-500-normal.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+  @font-face { font-family: "AoT Cinzel"; font-weight: 500; src: url("fonts/cinzel-latin-ext-500-normal.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+  @font-face { font-family: "AoT Cinzel"; font-weight: 500; src: url("fonts/cormorant-sc-cyrillic-500-normal.woff2") format("woff2"); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+  @font-face { font-family: "AoT Cinzel"; font-weight: 700; src: url("fonts/cinzel-latin-700-normal.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+  @font-face { font-family: "AoT Cinzel"; font-weight: 700; src: url("fonts/cinzel-latin-ext-700-normal.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+  @font-face { font-family: "AoT Cinzel"; font-weight: 700; src: url("fonts/cormorant-sc-cyrillic-700-normal.woff2") format("woff2"); unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116; }
+
+  /* transitions.dev motion tokens (D1309): modal open/close, the body swap, the foot reveal */
+  :root {
+    --modal-open-dur: 250ms;
+    --modal-close-dur: 150ms;
+    --modal-scale: 0.96;
+    --modal-scale-close: 0.96;
+    --modal-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --swap-out-dur: 150ms;
+    --swap-in-dur: 400ms;
+    --swap-blur: 2px;
+    --swap-ease: ease-in-out;
+    --reveal-dur: 250ms;
+    --reveal-distance: 8px;
+    --reveal-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  html, body { margin:0; padding:0; width:100%; height:100%; overflow:hidden; background:transparent; color:#4a3220; font-family:Georgia, "Times New Roman", serif; }
+  #shade { position:absolute; left:0; top:0; right:0; bottom:0; background:rgba(0,0,0,0.6); }
+  #stagebox { position:absolute; left:50%; top:50%; width:900px; height:600px; margin-left:-450px; margin-top:-300px; }
+  .cin { font-family:"AoT Cinzel", Georgia, serif; }
+  .abs { position:absolute; }
+  /* D1821: the two tabs of the portrait page and the guild page, folder tabs on the top edge of the sheet (inside it, so they
+     open and close with it), shown only
+     with a guild to show (portrait: p_guild|1; guild page: tabs|1) */
+  #ftabs { left:40px; top:-34px; height:35px; white-space:nowrap; display:none; z-index:2; }
+  #ftabs.on { display:block; }
+  .ftab { display:inline-block; vertical-align:bottom; max-width:300px; overflow:hidden; text-overflow:ellipsis; margin-right:6px; padding:8px 22px 7px; border:1px solid #4a3220; border-bottom:none; border-radius:4px 4px 0 0; background:#b9a170; color:#4a3220; font-size:14px; letter-spacing:2px; cursor:pointer; }
+  .ftab.sel { background:#dcc590; cursor:default; padding-bottom:8px; margin-bottom:-1px; }
+
+  /* modal open / close (transitions.dev 06), on the sheet inside the scaled stage */
+  .t-modal {
+    transform-origin: center;
+    transform: scale(var(--modal-scale));
+    opacity: 0;
+    pointer-events: none;
+    transition:
+      transform var(--modal-open-dur) var(--modal-ease),
+      opacity   var(--modal-open-dur) var(--modal-ease);
+    will-change: transform, opacity;
+  }
+  .t-modal.is-open {
+    transform: scale(1);
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .t-modal.is-closing {
+    transform: scale(var(--modal-scale-close));
+    opacity: 0;
+    pointer-events: none;
+    transition:
+      transform var(--modal-close-dur) var(--modal-ease),
+      opacity   var(--modal-close-dur) var(--modal-ease);
+  }
+  /* the body after an action: out quick, in slower, with a light blur (skeleton reveal timing) */
+  .swap { transition: opacity var(--swap-in-dur) var(--swap-ease), filter var(--swap-in-dur) var(--swap-ease); }
+  .swap.is-out { opacity:0; filter:blur(var(--swap-blur)); transition: opacity var(--swap-out-dur) var(--swap-ease), filter var(--swap-out-dur) var(--swap-ease); }
+  /* the confirmation in the foot (panel reveal, rising) */
+  .t-rise { opacity:0; transform:translateY(var(--reveal-distance)); pointer-events:none; transition: opacity var(--reveal-dur) var(--reveal-ease), transform var(--reveal-dur) var(--reveal-ease); }
+  .t-rise.is-shown { opacity:1; transform:translateY(0); pointer-events:auto; }
+  @media (prefers-reduced-motion: reduce) {
+    .t-modal, .swap, .swap.is-out, .t-rise { transition: none !important; }
+  }
+
+  #sheet { position:absolute; left:0; top:0; width:900px; height:600px; box-sizing:border-box; background:#dcc590; border:1px solid #4a3220; outline:3px double #4a3220; outline-offset:-9px; }
+  #crest { left:48px; top:24px; width:68px; height:68px; display:none; }
+  #gtitle { left:130px; right:130px; white-space:nowrap; overflow:hidden; top:30px; text-align:center; font-size:24px; font-weight:700; letter-spacing:3px; }
+  #gsub { left:130px; right:130px; white-space:nowrap; overflow:hidden; top:64px; text-align:center; font-size:14px; font-style:italic; }
+  .rule2 { position:absolute; height:3px; border-top:1px solid #4a3220; border-bottom:1px solid #4a3220; }
+
+  #body { left:50px; right:50px; top:114px; height:392px; }
+  .pane { position:absolute; left:0; right:0; top:0; bottom:0; display:none; }
+  .pane.on { display:block; }
+  .cap { font-family:"AoT Cinzel", Georgia, serif; font-size:12px; letter-spacing:2px; white-space:nowrap; overflow:hidden; border-bottom:1px solid #4a3220; padding:0 0 3px 0; margin:0 0 6px 0; }
+
+  /* the numbers: label over value, two columns */
+  .stats { position:absolute; left:0; top:0; width:300px; }
+  .st { float:left; width:146px; height:44px; overflow:hidden; margin:0 4px 4px 0; }
+  .st .l { font-family:"AoT Cinzel", Georgia, serif; font-size:10px; letter-spacing:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; opacity:0.8; }
+  .st .v { font-size:16px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .st.wide { width:296px; }
+  .st.warn .v { color:#8e1e17; font-weight:bold; }
+
+  /* the register */
+  #mbox { left:320px; right:0; top:0; height:206px; }
+  #mlist { position:absolute; left:0; right:0; top:22px; bottom:0; overflow:hidden; }
+  table { width:100%; border-collapse:collapse; table-layout:fixed; }
+  th { font-family:"AoT Cinzel", Georgia, serif; font-weight:500; font-size:11px; letter-spacing:1px; text-align:left; padding:0 6px 3px 6px; border-bottom:1px solid rgba(74,50,32,0.5); white-space:nowrap; overflow:hidden; }
+  td { font-size:14px; padding:0 6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; border-bottom:1px solid rgba(74,50,32,0.18); }
+  .lv { width:52px; text-align:right; }
+  .hd { width:110px; }
+  .ss { width:86px; }
+  tr.dead td { color:#8e1e17; text-decoration:line-through; }
+  tr.dead td.ss { text-decoration:none; font-weight:bold; }
+  tr.away td.ss { opacity:0.6; font-style:italic; }
+  tr.more td { font-style:italic; opacity:0.7; text-align:center; }
+  .none { opacity:0.55; }
+  #mempty { position:absolute; left:0; right:0; top:40px; text-align:center; font-size:14px; font-style:italic; white-space:normal; display:none; }
+
+  /* the joined guild: when the player may leave */
+  #jbox { left:320px; right:0; top:0; height:206px; }
+  #jtext { font-size:15px; line-height:22px; height:150px; overflow:hidden; }
+  #jtext.ok { color:#3c5a1e; }
+
+  /* the gains, three boxes under the numbers */
+  #gains { left:0; right:0; top:222px; height:170px; }
+  .gbox { position:absolute; top:0; height:170px; box-sizing:border-box; padding:8px 10px; border:1px solid rgba(74,50,32,0.6); overflow:hidden; }
+  #gb { left:0; width:262px; }
+  #ga { left:274px; width:252px; }
+  #gp { left:538px; width:262px; }
+  .gbox .cap { margin-bottom:5px; }
+  .gl { font-size:13px; line-height:17px; height:118px; overflow:hidden; }
+  .gl div { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .gl .p { white-space:normal; }
+  .gbox.off .gl { font-style:italic; opacity:0.65; }
+
+  /* no guild */
+  .nbox { position:absolute; left:60px; right:60px; box-sizing:border-box; padding:12px 18px; border:1px solid rgba(74,50,32,0.6); overflow:hidden; }
+  #ninv { top:10px; height:170px; }
+  #nfound { top:196px; height:170px; }
+  .nbox .t { font-size:15px; line-height:22px; height:88px; overflow:hidden; }
+  .nbox .m { font-size:13px; font-style:italic; margin-top:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #ninv.hot { border-color:#8e1e17; }
+  #ninv.hot .cap { color:#8e1e17; }
+  .m.bad { color:#8e1e17; font-style:normal; font-weight:bold; }
+
+  /* the foot */
+  .btn { display:inline-block; box-sizing:border-box; max-width:200px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:7px 18px; border:1px solid #4a3220; font-size:13px; letter-spacing:2px; cursor:pointer; }
+  #bclose { right:50px; top:524px; background:#4a3220; color:#dcc590; max-width:180px; }
+  #bact { left:50px; top:524px; background:#dcc590; color:#8e1e17; border-color:#8e1e17; display:none; }
+  #bact.dim { opacity:0.45; cursor:default; }
+  #foot { left:50px; right:250px; top:520px; height:40px; overflow:hidden; font-size:13px; line-height:19px; font-style:italic; }
+  #foot.shift { left:270px; }
+  #confirm { left:50px; right:250px; top:516px; height:48px; box-sizing:border-box; padding:4px 8px; background:#e8d6a8; border:1px solid #8e1e17; }
+  #ctext { position:absolute; left:8px; right:190px; top:4px; height:40px; overflow:hidden; font-size:13px; line-height:19px; color:#8e1e17; }
+  #cyes { position:absolute; right:92px; top:8px; max-width:90px; padding:5px 12px; background:#8e1e17; color:#dcc590; border-color:#8e1e17; }
+  #cno { position:absolute; right:8px; top:8px; max-width:76px; padding:5px 12px; background:#dcc590; color:#4a3220; }
+</style>
+</head>
+<body>
+<div id="shade"></div>
+<div id="stagebox">
+  <div id="sheet" class="t-modal">
+    <img id="crest" class="abs" alt="">
+    <div id="gtitle" class="abs cin"></div>
+    <div id="gsub" class="abs"></div>
+    <div class="rule2" style="left:40px;right:40px;top:100px"></div>
+    <div id="body" class="abs swap">
+      <div id="pown" class="pane">
+        <div id="ostats" class="stats"></div>
+        <div id="mbox" class="abs"><div id="mcap" class="cap"></div><div id="mlist"></div><div id="mempty" data-t="guild.members.empty"></div></div>
+      </div>
+      <div id="pjoined" class="pane">
+        <div id="jstats" class="stats"></div>
+        <div id="jbox" class="abs"><div class="cap" data-t="guild.leave.title"></div><div id="jtext"></div></div>
+      </div>
+      <div id="gains" class="abs" style="display:none">
+        <div id="gb" class="gbox"><div class="cap" data-t="guild.bonus.title"></div><div class="gl"></div></div>
+        <div id="ga" class="gbox"><div class="cap" data-t="guild.allow.title"></div><div class="gl"></div></div>
+        <div id="gp" class="gbox"><div class="cap" data-t="guild.prot.title"></div><div class="gl"></div></div>
+      </div>
+      <div id="pnone" class="pane">
+        <div id="ninv" class="nbox"><div class="cap" data-t="guild.inv.title"></div><div id="ninvt" class="t"></div><div id="ninvm" class="m"></div></div>
+        <div id="nfound" class="nbox"><div class="cap" data-t="guild.found.title"></div><div id="nfoundt" class="t"></div><div id="nfoundm" class="m"></div></div>
+      </div>
+    </div>
+    <span id="bact" class="abs btn cin"></span>
+    <div id="foot" class="abs"></div>
+    <div id="confirm" class="abs t-rise"><div id="ctext"></div><span id="cyes" class="btn cin" data-t="guild.confirm.yes"></span><span id="cno" class="btn cin" data-t="guild.confirm.no"></span></div>
+    <span id="bclose" class="abs btn cin" data-t="guild.close"></span>
+    <div id="ftabs" class="abs cin"><span id="tportrait" class="ftab" data-t="tab.portrait"></span><span id="tguild" class="ftab sel" data-t="tab.guild"></span></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // The English of the page: every text it draws, by key. lang/ENGLISH.css holds the same pairs for the translator.
+  var EN = {
+    "tab.portrait": "PORTRAIT",
+    "tab.guild": "GUILD",
+    "guild.sub.own": "The guild you founded",
+    "guild.sub.joined": "The guild you serve",
+    "guild.sub.none": "You belong to no guild",
+    "guild.title.none": "NO GUILD",
+    "guild.stat.place": "PLACE",
+    "guild.stat.points": "POINTS",
+    "guild.stat.members": "MEMBERS",
+    "guild.stat.founded": "FOUNDED",
+    "guild.stat.joined": "JOINED",
+    "guild.stat.manager": "FOLLOWERS",
+    "guild.stat.missions": "GUILD MISSIONS",
+    "guild.stat.deadline": "TOO FEW MEMBERS",
+    "guild.val.place": "{position} on the board",
+    "guild.val.offboard": "off the board",
+    "guild.val.members": "{n} of {cap}, at least {min}",
+    "guild.val.days": "{days} days ago",
+    "guild.val.today": "today",
+    "guild.val.missions": "{live} of {cap} open",
+    "guild.val.deadline": "undone in {days} days",
+    "guild.val.mgr.nff": "Nether's Follower Framework",
+    "guild.val.mgr.vanilla": "the game's own",
+    "guild.members.title": "REGISTERED COMPANIONS ({n})",
+    "guild.members.empty": "No companion is registered. The attendant of a guild hall registers the companions with you.",
+    "guild.col.name": "NAME",
+    "guild.col.level": "LEVEL",
+    "guild.col.hold": "HOLD",
+    "guild.col.state": "STATE",
+    "guild.state.dead": "dead",
+    "guild.state.here": "with you",
+    "guild.state.away": "away",
+    "guild.members.more": "and {n} more",
+    "guild.leave.title": "LEAVING THE GUILD",
+    "guild.leave.now": "You have served long enough: you may leave the guild now. Its bonus and its allowance end when you leave.",
+    "guild.leave.wait": "A new member serves {days} more days before leaving: {need} days in all.",
+    "guild.bonus.title": "GUILD BONUS",
+    "guild.bonus.none": "None at place {position}. Only the {top} best guilds of the board give a bonus.",
+    "guild.allow.title": "ALLOWANCE",
+    "guild.allow.month": "{gold} gold every {days} days",
+    "guild.allow.next": "Next share in {days} days",
+    "guild.allow.soon": "Next share at the next hall count",
+    "guild.allow.zero": "Nothing while the guild is off the board.",
+    "guild.allow.slider": "Settings: {pct}% of the table",
+    "guild.prot.title": "PROTECTION",
+    "guild.prot.text": "When rivals attack you, {chance}% chance that up to {n} adventurers of your guild come to help.",
+    "guild.off": "Turned off in the settings.",
+    "guild.prot.off": "Turned off: rivals are off in the settings.",
+    "guild.inv.title": "INVITATION",
+    "guild.inv.open": "{name} invites you to join. Answer at the attendant of any guild hall.",
+    "guild.inv.days": "The offer stands {days} more days.",
+    "guild.inv.how": "No invitation is open. At each count of a guild hall, a guild of the board may invite you, {pct}% each time.",
+    "guild.inv.member": "Only members of the Adventurers' Guild are invited.",
+    "guild.found.title": "FOUNDING A GUILD",
+    "guild.found.text": "Rank {rank} or higher, {price} gold and {need} companions with you. The attendant of a guild hall writes the guild in.",
+    "guild.found.ok": "Your rank is {rank}: high enough.",
+    "guild.found.low": "Your rank is {rank}: not yet.",
+    "guild.act.disband": "DISBAND",
+    "guild.act.leave": "LEAVE",
+    "guild.foot.disband": "The guild ends here and now; its register is wiped.",
+    "guild.foot.leave": "Leave the guild you joined.",
+    "guild.foot.wait": "You may leave in {days} days.",
+    "guild.foot.none": "Rankings are counted when you enter a guild hall.",
+    "guild.confirm.disband": "Disband {name}? The guild and its register end, and it leaves the board.",
+    "guild.confirm.leave": "Leave {name}? Its bonus and its allowance end with it.",
+    "guild.confirm.yes": "YES",
+    "guild.confirm.no": "NO",
+    "guild.close": "CLOSE",
+    "bonus.armor": "+{n} armor",
+    "bonus.health": "+{n} health",
+    "bonus.stamina": "+{n} stamina",
+    "bonus.magicka": "+{n} magicka",
+    "bonus.resistmagic": "+{n}% magic resistance",
+    "bonus.damage": "+{n}% damage",
+    "bonus.gold": "+{n}% contract gold",
+    "bonus.fee": "-{n}% guild fees",
+    "hold.whiterun": "Whiterun",
+    "hold.markarth": "The Reach",
+    "hold.windhelm": "Eastmarch",
+    "hold.dawnstar": "The Pale",
+    "hold.riften": "The Rift",
+    "hold.winterhold": "Winterhold",
+    "hold.morthal": "Hjaalmarch",
+    "hold.solitude": "Haafingar",
+    "hold.falkreath": "Falkreath"
+  };
+  // the crest of a hold, as the card's CRESTS (D1304)
+  var CRESTS = { whiterun: "Whiterun", markarth: "The-Reach", windhelm: "Eastmarch", dawnstar: "The-Pale", riften: "The-Rift",
+    winterhold: "Winterhold", morthal: "Hjaalmarch", solitude: "Haafingar", falkreath: "Falkreath" };
+
+  var P = null;          // the payload drawn
+  var busy = false;      // a close or an action was sent: nothing more until the next payload
+  var shown = false;     // a payload was drawn
+  var asking = "";       // the action waiting for its second step ("disband", "leave"), "" when none
+
+  function resolve(name) {
+    if (typeof window[name] === "function") { return { fn: window[name], via: "direct" }; }
+    var ns = window.Lodestone;
+    if (ns && typeof ns[name] === "function") { return { fn: ns[name], via: "lodestone" }; }
+    return null;
+  }
+  function send(name, arg) {
+    var r = resolve(name);
+    if (r === null) { return false; }
+    r.fn(arg === undefined || arg === null ? "" : String(arg));
+    return true;
+  }
+  function logp(text) { send("AoTGuildLog", text); }
+  function byId(id) { return document.getElementById(id); }
+  // "g|pos=1|name=..|pts=.." -> { kind: "g", pos: "1", name: "..", pts: ".." }
+  function fields(ln) {
+    var parts = ln.split("|"), out = { kind: parts[0].toLowerCase() };
+    for (var i = 1; i < parts.length; i++) {
+      var cut = parts[i].indexOf("=");
+      if (cut > 0) { out[parts[i].substring(0, cut).toLowerCase()] = parts[i].substring(cut + 1); }
+      else if (i === 1) { out.value = parts[i]; }
+    }
+    return out;
+  }
+  function parse(payload) {
+    var d = { lang: undefined, st: "", g: {}, m: [], b: null, a: null, p: null, inv: null, f: null, tabs: false };
+    var lines = String(payload === undefined ? "" : payload).split("\n");
+    for (var i = 0; i < lines.length; i++) {
+      var ln = lines[i].replace(/[ \t\r]+$/, "");
+      if (ln === "" || ln.indexOf("|") < 0) { continue; }
+      var f = fields(ln);
+      if (f.kind === "r_lang") { d.lang = ln.substring(ln.indexOf("|") + 1); }
+      else if (f.kind === "st") { d.st = String(f.value || "").toLowerCase(); }
+      else if (f.kind === "g") { d.g = f; }
+      else if (f.kind === "m") { d.m.push(f); }
+      else if (f.kind === "tabs") { d.tabs = f.value === "1"; }
+      else if (f.kind === "b" || f.kind === "a" || f.kind === "p" || f.kind === "inv" || f.kind === "f") { d[f.kind] = f; }
+    }
+    if (d.st !== "own" && d.st !== "joined") { d.st = "none"; }
+    return d;
+  }
+  // ------------------------------------------------------------------- language (D610 to D612, D630; as the board)
+  var LANG_MS = 1500;
+  var D = {}, langCode = "", langState = "none", langBusy = false, langCount = "", waiting = [], langLink = null;
+  function marks(text) { var m = String(text).match(/\{[a-z]+\}/g); return m === null ? "" : m.sort().join(""); }
+  function has(key) { return EN.hasOwnProperty(key); }
+  function raw(key) { return D.hasOwnProperty(key) ? D[key] : (has(key) ? EN[key] : ""); }
+  function tx(key, args) {
+    return raw(key).replace(/\{([a-z]+)\}/g, function (m, k) { return args && args.hasOwnProperty(k) ? String(args[k]) : m; });
+  }
+  function applyStatic() {
+    var list = document.querySelectorAll("[data-t]");
+    for (var i = 0; i < list.length; i++) { list[i].textContent = raw(list[i].getAttribute("data-t")); }
+  }
+  function fromCode(n) {
+    if (n < 0x10000) { return String.fromCharCode(n); }
+    n -= 0x10000;
+    return String.fromCharCode(0xD800 + (n >> 10), 0xDC00 + (n & 0x3FF));
+  }
+  function cssText(value) {
+    var v = String(value).replace(/^\s+|\s+$/g, ""), m;
+    if (v === "") { return ""; }
+    m = /^"((?:[^"\\\n]|\\[\s\S])*)"$/.exec(v) || /^'((?:[^'\\\n]|\\[\s\S])*)'$/.exec(v);
+    if (m === null) { return null; }
+    return m[1].replace(/\\([0-9a-fA-F]{1,6})[ \t\n]?|\\\n|\\([\s\S])/g, function (all, hex, ch) {
+      if (hex) {
+        var n = parseInt(hex, 16);
+        return n > 0 && n <= 0x10FFFF && (n < 0xD800 || n > 0xDFFF) ? fromCode(n) : "\uFFFD";
+      }
+      return ch === undefined ? "" : ch;
+    });
+  }
+  function takeStrings() {
+    var cs = window.getComputedStyle(document.documentElement), ok = 0, bad = 0, missing = 0, k, v;
+    D = {};
+    for (k in EN) {
+      if (!has(k)) { continue; }
+      v = cssText(cs.getPropertyValue("--" + k.replace(/\./g, "-")));
+      if (v === "") { missing += 1; continue; }
+      if (v === null || marks(v) !== marks(EN[k])) { bad += 1; continue; }
+      D[k] = v; ok += 1;
+    }
+    langCount = "|keys=" + ok + "|missing=" + missing + "|bad=" + bad;
+    return ok;
+  }
+  function dropLink() {
+    if (langLink !== null && langLink.parentNode) { langLink.parentNode.removeChild(langLink); }
+    langLink = null;
+  }
+  function logLang() { logp("lang|" + (langCode === "" ? "EN" : langCode) + "|" + langState + langCount); }
+  function setLang(value, then) {
+    var code = String(value).toUpperCase(), over = false;
+    if (!/^[A-Z][A-Z0-9_\-]{0,31}$/.test(code)) { code = ""; }
+    if (code === langCode) { then(); return; }
+    langCode = code; langCount = ""; D = {};
+    dropLink();
+    if (code === "") { langState = "none"; applyStatic(); then(); return; }
+    langState = "loading"; langBusy = true;
+    function end(state) {
+      if (langCode !== code) { return; }
+      langState = state; applyStatic();
+      if (over) { if (P !== null) { draw(); } logLang(); return; }   // the file came after the wait
+      over = true; langBusy = false;
+      then();
+      while (!langBusy && waiting.length) { waiting.shift()(); }
+    }
+    var l = document.createElement("link");
+    l.rel = "stylesheet";
+    l.onload = function () {
+      if (langLink !== l) { return; }
+      try { end(takeStrings() > 0 ? "ok" : "broken"); } catch (err) { D = {}; end("broken"); }
+    };
+    l.onerror = function () { if (langLink === l) { end("absent"); } };
+    l.href = "lang/" + code + ".css";
+    langLink = l;
+    document.getElementsByTagName("head")[0].appendChild(l);
+    window.setTimeout(function () { if (!over) { end("timeout"); } }, LANG_MS);
+  }
+  // ------------------------------------------------------------------- fitting (as the board, D613)
+  var fitOver = [], fitCut = [], lastFits = "none";
+  function fitsIn(e, tall) { return e.scrollWidth <= e.clientWidth + 1 && (!tall || e.scrollHeight <= e.clientHeight + 2); }
+  function nameOf(e) { return e.id || e.getAttribute("data-t") || e.className || e.tagName; }
+  function cutText(e, tall) {
+    var full = e.textContent, lo = 0, hi = full.length, mid;
+    while (lo < hi) {
+      mid = Math.ceil((lo + hi) / 2);
+      e.textContent = full.substring(0, mid).replace(/[ ,.]+$/, "") + "...";
+      if (fitsIn(e, tall)) { lo = mid; } else { hi = mid - 1; }
+    }
+    e.textContent = full.substring(0, lo).replace(/[ ,.]+$/, "") + "...";
+    e.title = full;
+    fitCut.push(nameOf(e));
+  }
+  function fitText(e, max, min, tall) {
+    var size = max;
+    if (e.offsetParent === null) { return; }   // not on the screen in this state
+    e.title = ""; e.style.fontSize = size + "px";
+    while (size > min && !fitsIn(e, tall)) { size -= 0.5; e.style.fontSize = size + "px"; }
+    if (!fitsIn(e, tall) && e.children.length === 0) { cutText(e, tall); }
+    if (!fitsIn(e, tall)) { fitOver.push(nameOf(e)); }
+  }
+  function fitAll(selector, max, min, tall) {
+    var list = document.querySelectorAll(selector);
+    for (var i = 0; i < list.length; i++) { fitText(list[i], max, min, tall); }
+  }
+  function fitLabels() {
+    fitOver = []; fitCut = [];
+    fitAll("#gtitle", 24, 13); fitAll("#gsub", 14, 10); fitAll(".cap", 12, 8);
+    fitAll(".st .l", 10, 7); fitAll(".st .v", 16, 10); fitAll("th", 11, 8);
+    fitAll("#jtext", 15, 10, true); fitAll(".gl", 13, 9, true); fitAll(".nbox .t", 15, 10, true); fitAll(".nbox .m", 13, 9);
+    fitAll("#mempty", 14, 10, true); fitAll("#foot", 13, 9, true); fitAll("#ctext", 13, 9, true);
+    fitAll(".btn", 13, 9);
+    var line = fitOver.join(",") + "|" + fitCut.join(",");
+    if (line !== lastFits) { lastFits = line; logp("text|over=" + fitOver.join(",") + "|cut=" + fitCut.join(",")); }
+  }
+  if (document.fonts && document.fonts.ready) { document.fonts.ready.then(function () { if (shown) { lastFits = "none"; fitLabels(); } }); }
+  function fit() {
+    // D1821: with the tabs (opened from the portrait page) the sheet goes 18 px down and the page needs 40 px more
+    var tabs = !!(P && P.tabs), hh = tabs ? 680 : 640;
+    var w = window.innerWidth || 940, h = window.innerHeight || hh;
+    var s = Math.min(w / 940, h / hh, 1.5);
+    var t = "scale(" + s + ")", c = byId("stagebox");
+    c.style.marginTop = tabs ? "-282px" : "";
+    byId("ftabs").className = "abs cin" + (tabs ? " on" : "");
+    c.style.webkitTransform = t; c.style.transform = t;
+  }
+  // ------------------------------------------------------------------- drawing
+  function esc(t) {
+    return String(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  }
+  function int(v) { var n = parseInt(v, 10); return isNaN(n) ? 0 : n; }
+  function holdName(h) {
+    var k = "hold." + String(h).toLowerCase();
+    return has(k) ? tx(k) : String(h);
+  }
+  function stat(label, value, extra) {
+    return "<div class=\"st" + (extra ? " " + extra : "") + "\"><div class=\"l\">" + esc(tx(label)) + "</div><div class=\"v\">" + esc(value) + "</div></div>";
+  }
+  function placeText(pos) { return int(pos) > 0 ? tx("guild.val.place", { position: int(pos) }) : tx("guild.val.offboard"); }
+  function daysText(days) { return int(days) <= 0 ? tx("guild.val.today") : tx("guild.val.days", { days: int(days) }); }
+  function mgrText(m) {
+    var s = String(m || "");
+    if (s === "nff") { return tx("guild.val.mgr.nff"); }
+    if (s === "" || s === "vanilla") { return tx("guild.val.mgr.vanilla"); }
+    return s.indexOf(":") >= 0 ? s.substring(s.indexOf(":") + 1) : s;
+  }
+  function drawCrest(hold) {
+    var c = byId("crest"), k = String(hold || "").toLowerCase();
+    if (CRESTS.hasOwnProperty(k)) { c.src = "crest/" + CRESTS[k] + ".png"; c.style.display = "block"; }
+    else { c.removeAttribute("src"); c.style.display = "none"; }
+  }
+  function drawOwn(g) {
+    var s = stat("guild.stat.place", placeText(g.pos)) + stat("guild.stat.points", String(int(g.pts))) +
+      stat("guild.stat.members", tx("guild.val.members", { n: int(g.n), cap: int(g.cap), min: int(g.min) })) +
+      stat("guild.stat.founded", daysText(g.days)) +
+      stat("guild.stat.missions", tx("guild.val.missions", { live: int(g.go), cap: int(g.gocap) })) +
+      stat("guild.stat.manager", mgrText(g.mgr));
+    if (g.left !== undefined && g.left !== "") { s += stat("guild.stat.deadline", tx("guild.val.deadline", { days: int(g.left) }), "wide warn"); }
+    byId("ostats").innerHTML = s;
+    byId("mcap").textContent = tx("guild.members.title", { n: P.m.length });
+    drawMembers();
+  }
+  // D1306: every registered member, in the order of the register; rows shrink to ROW_MIN, and past the room of the box
+  // the last row counts the rest (measured after drawing, so a long language or a large font never spills)
+  var ROW_MAX = 22, ROW_MIN = 16;
+  function memberRows(M, h, upto) {
+    var s = "<table><tr><th>" + esc(tx("guild.col.name")) + "</th><th class=\"lv\">" + esc(tx("guild.col.level")) + "</th><th class=\"hd\">" +
+      esc(tx("guild.col.hold")) + "</th><th class=\"ss\">" + esc(tx("guild.col.state")) + "</th></tr>";
+    var cell = " style=\"height:" + h + "px;line-height:" + (h - 2) + "px;font-size:" + (h < 19 ? 12 : 14) + "px\"";
+    for (var i = 0; i < upto; i++) {
+      var m = M[i], dead = m.dead === "1", here = m.here === "1";
+      var cls = dead ? "dead" : (here ? "here" : "away");
+      var st = dead ? tx("guild.state.dead") : (here ? tx("guild.state.here") : tx("guild.state.away"));
+      var hold = m.hold ? esc(holdName(m.hold)) : "<span class=\"none\">-</span>";
+      s += "<tr class=\"" + cls + "\"><td" + cell + ">" + esc(m.name || "?") + "</td><td class=\"lv\"" + cell + ">" + int(m.lvl) + "</td><td class=\"hd\"" + cell + ">" + hold +
+        "</td><td class=\"ss\"" + cell + ">" + esc(st) + "</td></tr>";
+    }
+    if (upto < M.length) { s += "<tr class=\"more\"><td colspan=\"4\"" + cell + ">" + esc(tx("guild.members.more", { n: M.length - upto })) + "</td></tr>"; }
+    return s + "</table>";
+  }
+  function drawMembers() {
+    var list = byId("mlist"), M = P.m, rows = M.length, h = ROW_MAX, upto = rows;
+    byId("mempty").style.display = rows === 0 ? "block" : "none";
+    if (rows === 0) { list.innerHTML = ""; return; }
+    list.innerHTML = memberRows(M, h, upto);
+    while (h > ROW_MIN && list.scrollHeight > list.clientHeight + 1) { h -= 1; list.innerHTML = memberRows(M, h, upto); }
+    while (upto > 0 && list.scrollHeight > list.clientHeight + 1) { upto -= 1; list.innerHTML = memberRows(M, h, upto); }
+  }
+  function drawJoined(g) {
+    var s = stat("guild.stat.place", placeText(g.pos)) + stat("guild.stat.points", String(int(g.pts))) +
+      stat("guild.stat.members", String(int(g.n))) + stat("guild.stat.joined", daysText(g.days)) +
+      stat("guild.stat.missions", tx("guild.val.missions", { live: int(g.go), cap: int(g.gocap) }), "wide");
+    byId("jstats").innerHTML = s;
+    var can = g.js === "3", t = byId("jtext");
+    t.className = can ? "ok" : "";
+    t.textContent = can ? tx("guild.leave.now") : tx("guild.leave.wait", { days: int(g.wait), need: int(g.days) + int(g.wait) });
+  }
+  function box(id, off, lines) {
+    var e = byId(id);
+    e.className = "gbox" + (off ? " off" : "");
+    e.getElementsByTagName("div")[1].innerHTML = lines;
+  }
+  function drawGains(g) {
+    var b = P.b || {}, a = P.a || {}, p = P.p || {}, s, i;
+    // the bonus (D1307): off, none at this place, or one line per ability with its value
+    if (b.on !== "1") { box("gb", true, "<div class=\"p\">" + esc(tx("guild.off")) + "</div>"); }
+    else if (int(b.n) <= 0 || !b.list) { box("gb", true, "<div class=\"p\">" + esc(tx("guild.bonus.none", { position: int(g.pos), top: int(b.top) })) + "</div>"); }
+    else {
+      s = "";
+      var parts = String(b.list).split(";");
+      for (i = 0; i < parts.length; i++) {
+        var kv = parts[i].split("="), k = "bonus." + String(kv[0]).toLowerCase();
+        if (has(k)) { s += "<div>" + esc(tx(k, { n: int(kv[1]) })) + "</div>"; }
+      }
+      box("gb", false, s);
+    }
+    // the allowance (D1307): off, nothing off the board, or the month and the next share
+    if (a.on !== "1") { box("ga", true, "<div class=\"p\">" + esc(tx("guild.off")) + "</div>"); }
+    else if (int(a.gold) <= 0) { box("ga", true, "<div class=\"p\">" + esc(tx("guild.allow.zero")) + "</div>"); }
+    else {
+      s = "<div>" + esc(tx("guild.allow.month", { gold: int(a.gold), days: int(a.days) })) + "</div>";
+      if (int(a.next) > 0) { s += "<div>" + esc(tx("guild.allow.next", { days: int(a.next) })) + "</div>"; }
+      else if (a.next === "0") { s += "<div>" + esc(tx("guild.allow.soon")) + "</div>"; }
+      s += "<div>" + esc(tx("guild.allow.slider", { pct: int(a.pct) })) + "</div>";
+      box("ga", false, s);
+    }
+    // the protection (D1308): off with the rivals' slider at 0
+    if (p.on !== "1") { box("gp", true, "<div class=\"p\">" + esc(tx("guild.prot.off")) + "</div>"); }
+    else { box("gp", false, "<div class=\"p\">" + esc(tx("guild.prot.text", { chance: int(p.chance), n: int(p.n) })) + "</div>"); }
+  }
+  function drawNone() {
+    var inv = P.inv, f = P.f || {};
+    var ib = byId("ninv");
+    if (inv !== null) {
+      ib.className = "nbox hot";
+      byId("ninvt").textContent = tx("guild.inv.open", { name: inv.name || "?" });
+      byId("ninvm").className = "m";
+      byId("ninvm").textContent = tx("guild.inv.days", { days: int(inv.days) });
+    } else {
+      ib.className = "nbox";
+      byId("ninvt").textContent = tx("guild.inv.how", { pct: int(f.pct) });
+      byId("ninvm").className = "m" + (f.member === "1" ? "" : " bad");
+      byId("ninvm").textContent = f.member === "1" ? "" : tx("guild.inv.member");
+    }
+    byId("nfoundt").textContent = tx("guild.found.text", { rank: f.rank || "?", price: int(f.price), need: int(f.need) });
+    var ok = f.ok === "1";
+    byId("nfoundm").className = "m" + (ok ? "" : " bad");
+    byId("nfoundm").textContent = f.mine ? tx(ok ? "guild.found.ok" : "guild.found.low", { rank: f.mine }) : "";
+  }
+  // the action of the state: which word, and may it be pressed now
+  function actionOf() {
+    if (P === null) { return { word: "", can: false }; }
+    if (P.st === "own") { return { word: "disband", can: true }; }
+    if (P.st === "joined") { return { word: "leave", can: P.g.js === "3" }; }
+    return { word: "", can: false };
+  }
+  function drawFoot() {
+    var act = actionOf(), b = byId("bact"), f = byId("foot");
+    if (act.word === "") { b.style.display = "none"; }
+    else {
+      b.style.display = "inline-block";
+      b.className = "abs btn cin" + (act.can ? "" : " dim");
+      b.textContent = tx(act.word === "disband" ? "guild.act.disband" : "guild.act.leave");
+    }
+    f.className = "abs" + (act.word === "" ? "" : " shift");
+    if (act.word === "disband") { f.textContent = tx("guild.foot.disband"); }
+    else if (act.word === "leave") { f.textContent = act.can ? tx("guild.foot.leave") : tx("guild.foot.wait", { days: int(P.g.wait) }); }
+    else { f.textContent = tx("guild.foot.none"); }
+  }
+  function draw() {
+    applyStatic();
+    var st = P.st, g = P.g;
+    byId("pown").className = "pane" + (st === "own" ? " on" : "");
+    byId("pjoined").className = "pane" + (st === "joined" ? " on" : "");
+    byId("pnone").className = "pane" + (st === "none" ? " on" : "");
+    byId("gains").style.display = st === "none" ? "none" : "block";
+    if (st === "none") {
+      drawCrest("");
+      byId("gtitle").textContent = tx("guild.title.none");
+      byId("gsub").textContent = tx("guild.sub.none");
+      drawNone();
+    } else {
+      drawCrest(g.hold);
+      byId("gtitle").textContent = g.name || "?";
+      byId("gsub").textContent = tx(st === "own" ? "guild.sub.own" : "guild.sub.joined");
+      if (st === "own") { drawOwn(g); } else { drawJoined(g); }
+      drawGains(g);
+    }
+    drawFoot();
+    if (asking !== "") { byId("ctext").textContent = confirmText(asking); }
+    fitLabels();
+  }
+  // ------------------------------------------------------------------- the two steps (D1311)
+  function confirmText(word) { return tx(word === "disband" ? "guild.confirm.disband" : "guild.confirm.leave", { name: P.g.name || "?" }); }
+  function ask(word) {
+    asking = word;
+    byId("ctext").textContent = confirmText(word);
+    byId("confirm").className = "abs t-rise is-shown";
+    byId("bact").style.visibility = "hidden";
+    byId("foot").style.visibility = "hidden";
+    fitLabels();
+    logp("confirm|ask|" + word);
+  }
+  function unask(why) {
+    if (asking === "") { return; }
+    logp("confirm|no|" + asking + "|" + why);
+    asking = "";
+    byId("confirm").className = "abs t-rise";
+    byId("bact").style.visibility = "";
+    byId("foot").style.visibility = "";
+  }
+  byId("bact").onclick = function () {
+    var act = actionOf();
+    if (busy || !shown || asking !== "" || act.word === "") { return; }
+    if (!act.can) { logp("confirm|dim|" + act.word); return; }
+    ask(act.word);
+  };
+  byId("cno").onclick = function () { unask("no"); };
+  byId("cyes").onclick = function () {
+    if (busy || asking === "") { return; }
+    var word = asking;
+    logp("confirm|yes|" + word);
+    asking = "";
+    byId("confirm").className = "abs t-rise";
+    busy = true;
+    byId("body").className = "abs swap is-out";
+    send("AoTGuildAction", word);
+  };
+  function closeBy(word) {
+    if (busy) { return; }
+    busy = true;
+    var sh = byId("sheet");
+    sh.className = "t-modal is-closing";
+    send("AoTGuildAction", word);
+  }
+  byId("bclose").onclick = function () { closeBy("close"); };
+  // D1822: the Portrait tab hands the page back to the portrait page (AoT_GuildPage.ToPortrait)
+  byId("tportrait").onclick = function () { if (P && P.tabs) { closeBy("tab|portrait"); } };
+
+  // D631: what Papyrus calls never throws back into the engine
+  window.AoTOnGuild = function (payload) {
+    try {
+      if (langBusy) { waiting.push(function () { onPayload(payload); }); return; }
+      onPayload(payload);
+    } catch (err) {
+      later("js-error: " + err.message + " in AoTOnGuild");
+    }
+  };
+  function onPayload(payload) {
+    var d = parse(payload);
+    if (d.lang === undefined) { render(payload, d); return; }
+    setLang(d.lang, function () { render(payload, d); logLang(); });
+  }
+  function render(payload, d) {
+    try {
+      var first = !shown;
+      P = d; busy = false; shown = true;
+      unask("payload");
+      byId("confirm").className = "abs t-rise";
+      byId("bact").style.visibility = ""; byId("foot").style.visibility = "";
+      fit(); draw();
+      var sh = byId("sheet");
+      if (first || sh.className.indexOf("is-open") < 0) {
+        sh.className = "t-modal";
+        void sh.offsetWidth;
+        sh.className = "t-modal is-open";
+      }
+      var bd = byId("body");
+      if (bd.className.indexOf("is-out") >= 0) { void bd.offsetWidth; bd.className = "abs swap"; }
+      var back = resolve("AoTGuildAction");
+      if (back !== null) { back.fn("ready-" + back.via); }
+      logp("ack|" + String(payload).split("\n").length + "|" + String(payload).length);
+      logp("rows|state=" + d.st + "|members=" + d.m.length + "|dead=" + countOf(d.m, "dead") + "|here=" + countOf(d.m, "here") +
+        "|bonus=" + (d.b ? d.b.on + ":" + int(d.b.n) : "-") + "|allow=" + (d.a ? d.a.on + ":" + int(d.a.gold) : "-") +
+        "|prot=" + (d.p ? d.p.on + ":" + int(d.p.chance) : "-") + "|inv=" + (d.inv ? 1 : 0) + "|act=" + actionOf().word + ":" + (actionOf().can ? 1 : 0) + "|tabs=" + (d.tabs ? 1 : 0));
+    } catch (err) {
+      byId("sheet").className = "t-modal";
+      logp("render error: " + err.message);
+    }
+  }
+  function countOf(list, key) {
+    var n = 0;
+    for (var i = 0; i < list.length; i++) { if (list[i][key] === "1") { n += 1; } }
+    return n;
+  }
+
+  function later(text) { window.setTimeout(function () { logp(text); }, 0); }
+  window.onerror = function (message, source, line) { later("js-error: " + message + " at " + line); return true; };
+  window.onresize = fit;
+  // Esc closes the page (AoT_GuildPage.psc listens to Esc too, D1314)
+  document.onkeydown = function (ev) {
+    var e = ev || window.event;
+    if (e.keyCode === 27) { closeBy("esc"); return; }
+  };
+  var tries = 0;
+  function announce() {
+    var r = resolve("AoTGuildAction");
+    if (r !== null) { r.fn("ready-" + r.via); return; }
+    tries += 1;
+    if (tries < 50) { window.setTimeout(announce, 100); }
+  }
+  applyStatic();
+  fit();
+  announce();
+}());
+</script>
+</body>
+</html>

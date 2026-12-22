@@ -15,14 +15,14 @@
   Positions, links and framing come only from the payload (nodePos + layout), so a tree changed by a perk overhaul
   is drawn as it arrives.
 
-  NO CLOSE BUTTON and NO TAKE BUTTON: the card key and Esc close the card (AoT_Card.psc registers both while the
+  NO CLOSE BUTTON and NO TAKE BUTTON: Esc closes the card (AoT_Card.psc registers both while the
   card is open; the page answers both too and sends "close"). A perk is taken on its star: the first click picks it
   (and arms it if it can be taken now), a second click on the SAME star, at least ARM_MS after the first, takes it.
   One click never takes; a double click never takes; another star or another skill disarms; only a star that can be
   taken now is armed; one taking at a time.
 
   THE CONTRACT with AoT_Card.psc: AoTOnCard (payload in; "c_cursor|1" alone, D159), AoTCardAction ("ready-..",
-  "buy|col|node", "close", "tap-at|U|V"), AoTCardLog ("ack|..", "fit|..", "lang|..", "text|..", "cursor|..", "render error",
+  "buy|col|node", "close", "tap-at|U|V"), AoTCardLog ("ack|..", "fit|..", "lang|..", "text|..", "cursor|..", "face|..", "render error",
   "js-error"). c_recent and tK_desc are drawn only
   when they arrive. D156: after every payload's ack and on resize, "fit|anim=|w=|h=|card=l,t,w,h|op=" says where #idcard landed
   on the screen and the computed opacity of #stagebox: the ack counts what was drawn, the fit line says it is seen.
@@ -40,7 +40,7 @@
   the nearest parallelogram (projErr=), how far the page's corners stand outside the quad (cover=), and where the
   engine put the four corners of #idcard (drawn=) and how far from the quad (err=). D184: the player stands
   still from the key to the put-away, so the card is measured once and the page does not move; the cursor is there
-  from the ready, and the card key or Esc puts the card away. With
+  from the ready, and Esc puts the card away. With
   c_anim|0 (no generated behavior, or a camera that cannot hold the card) the card is the full-screen one of 1.2.
 
   THE HANDSHAKE (as in the Intelligence Matters research panel): the page announces itself with
@@ -54,9 +54,19 @@
   it). The finish: flat cream, one brown ink, a
   double frame with cut corners and a running-key band at top and bottom (inline SVG, our own motif); the only red
   is the star that can be taken now (the wax seal left in 1.1.0, D106). The rank is read in STANDING only (D107):
-  the right of the header holds the crest of the hold where the player joined (c_hold, D113; ./crest/<file>.png,
-  256 px, drawn at 168) above the tokens. Without c_hold the place stays empty: no emblem is invented.
+  the crest of the hold where the player joined (c_hold, D113; ./crest/<file>.png, 256 px, drawn at 168) is on the
+  back, where the front has the portrait (D1661). Without c_hold the place stays empty: no emblem is invented. The place
+  on the adventurers' board rides on STANDING (D1451).
   The TAKEN stamp on the margin reads the state of the picked perk, so it is there after a tab switch or a reopening.
+
+  FRONT AND BACK (Fase 22 etapa 37, D1660 to D1664): the card has two faces in #flipper. The front is the record and the
+  perks, with the portrait; the back is the guild (the crest of the hold where the player joined, c_hold; the player's
+  guild, its members, its place on the board and the warning of a guild too small, c_guild*), the rank bonus (c_bonus),
+  the guild bonus (c_gbonus) and the main quest (c_mq_power; c_titles has a place and is drawn only when it comes), and
+  no portrait. The configured key turns the card (D1806; the seal #flip left in etapa 46, and the front has the
+  crest of the hold again at the top right, D1805): #flipper folds to a line and opens on the
+  other face (CSS only, 2D, the same in both engines). Every opening shows the front. The page logs
+  "face|<front|back>|via=..|guild=..|bonus=..|gbonus=..|mq=..|portrait=<0|1>" at each turn.
 -->
 <style>
   /* Cinzel draws Latin (latin + latin-ext); Cormorant SC fills Cyrillic in the same family (D770). */
@@ -91,7 +101,7 @@
 
   /* ================================================================ identity */
   #ctitle { left:60px; right:60px; white-space:nowrap; overflow:hidden; top:44px; text-align:center; font-size:24px; font-weight:700; letter-spacing:3px; }
-  #csub { left:60px; right:60px; white-space:nowrap; overflow:hidden; top:74px; text-align:center; font-size:13px; font-style:italic; }
+  #csub, #bsub { left:60px; right:60px; white-space:nowrap; overflow:hidden; top:74px; text-align:center; font-size:13px; font-style:italic; }
   /* The portrait: 200x200, 1:1, unrotated; a silhouette until the card has a picture of the player. */
   #pframe { left:56px; top:110px; width:216px; height:216px; box-sizing:border-box; padding:7px; border:1px solid #4a3220; }
   .mount { position:absolute; width:20px; height:20px; box-sizing:border-box; border-color:#4a3220; border-style:solid; border-width:0; }
@@ -111,9 +121,29 @@
   /* D481: a level is waiting (c_lvup), a quiet line at the right of the LEVEL field; no button */
   #lvup { position:absolute; right:0; bottom:6px; font-size:11px; font-style:italic; white-space:nowrap; display:none; }
   #name { font-family:"AoT Cinzel", Georgia, serif; font-style:normal; font-weight:700; font-size:26px; bottom:1px; }
-  #crestbox { left:820px; top:110px; width:260px; text-align:center; }
+  /* D1660: the two faces; the one not shown is hidden, not removed, so its text is measured where it stands */
+  #flipper { position:absolute; left:0; top:0; width:1120px; height:780px; -webkit-transform-origin:50% 50%; transform-origin:50% 50%;
+    -webkit-transition:-webkit-transform 0.16s ease-in; transition:transform 0.16s ease-in; }
+  #flipper.fold { -webkit-transform:scaleX(0.01); transform:scaleX(0.01); }
+  .face { position:absolute; left:0; top:0; width:1120px; height:780px; visibility:visible; }
+  .face.off { visibility:hidden; }
+  /* D1805: the front has the crest of the hold where the player joined again, where it was before the seal (the back
+     keeps #crestbox); the configured key turns the card (D1806) */
+  #crestfront { left:820px; top:110px; width:260px; text-align:center; }
+  #crestf { display:none; width:168px; height:168px; margin:0 auto; }
+  #crestfname { margin-top:3px; font-size:12px; font-style:italic; line-height:14px; white-space:nowrap; overflow:hidden; }
+  /* D1661: the back. The crest where the front has the portrait; the guild where the front has the fields */
+  #crestbox { left:56px; top:110px; width:216px; height:216px; box-sizing:border-box; padding-top:12px; border:1px solid #4a3220; text-align:center; }
   #crest { display:none; width:168px; height:168px; margin:0 auto; }
-  #crestname { margin-top:3px; font-size:12px; font-style:italic; line-height:14px; white-space:nowrap; overflow:hidden; }
+  #crestname { margin-top:3px; padding:0 6px; font-size:12px; font-style:italic; line-height:14px; white-space:nowrap; overflow:hidden; }
+  #gfields { left:304px; top:104px; width:500px; }
+  #gname { font-family:"AoT Cinzel", Georgia, serif; font-style:normal; font-weight:700; font-size:24px; bottom:1px; }
+  .bcol { top:350px; }
+  #bcol1 { left:56px; width:300px; } #bcol2 { left:388px; width:314px; } #bcol3 { left:734px; width:330px; }
+  .blist { margin-top:8px; }
+  .bline { font-size:15px; font-style:italic; line-height:19px; padding:3px 0; border-bottom:1px dotted rgba(74,50,32,0.6); word-wrap:break-word; overflow-wrap:break-word; }
+  .bline.muted { border-bottom:0; }
+  #titlebox { display:none; margin-top:18px; }
   #fichas { left:820px; width:260px; top:298px; height:34px; overflow:hidden; text-align:center; font-size:12px; font-style:italic; line-height:1.33; }
   #progtext { display:block; white-space:nowrap; overflow:hidden; }
   #prog { left:304px; top:276px; width:500px; font-size:14px; }
@@ -128,10 +158,8 @@
   .tot .n { float:right; margin-left:8px; font-family:"AoT Cinzel", Georgia, serif; font-size:17px; font-weight:700; }
   .tot .n.red { text-decoration:underline; }
   #fees { margin-top:6px; font-size:13px; font-style:italic; line-height:17px; }
-  /* D231: the bonus of the current rank (c_bonus), one line under the fees */
-  #bonus { margin-top:4px; font-size:13px; font-style:italic; line-height:17px; display:none; }
-  /* D566: the player's own guild (c_guild*), one line under the bonus; the deadline warning on the same line */
-  #guild { margin-top:4px; font-size:13px; font-style:italic; line-height:17px; display:none; }
+  /* D566, D1661: under the guild's fields on the back, the warning of a guild too small (red) or the line of no guild */
+  #guild { margin-top:2px; height:38px; font-size:14px; font-style:italic; line-height:18px; overflow:hidden; }
   #guild.warn { color:#8e1e17; }
   #recentbox { left:56px; top:548px; width:226px; }
   #recent { margin-top:8px; }
@@ -144,7 +172,7 @@
   #recent.tight .stamp { font-size:11px; line-height:12px; padding:2px 6px; margin:0 6px 5px 0; }
   #recent.tighter .stamp { font-size:10px; line-height:11px; padding:1px 5px; margin:0 5px 4px 0; }
   .stamp { max-width:208px; }
-  #dname, #dstate, .drow, #take, #fees, #bonus, #guild, .stamp { word-wrap:break-word; overflow-wrap:break-word; }
+  #dname, #dstate, .drow, #take, #fees, .stamp { word-wrap:break-word; overflow-wrap:break-word; }
   .stamp.t2 { -webkit-transform:rotate(2deg); transform:rotate(2deg); }
   .stamp.t3 { -webkit-transform:rotate(-1deg); transform:rotate(-1deg); }
   .stamp i { display:block; font-family:Georgia, serif; font-size:10px; letter-spacing:1px; }
@@ -216,7 +244,7 @@
 <body>
 <div id="shade"></div>
 <div id="stagebox">
-  <div id="idcard">
+  <div id="idcard"><div id="flipper">
     <svg id="frame0" viewBox="0 0 1120 780" xmlns="http://www.w3.org/2000/svg">
       <polygon id="cardshadow" points="24,12 1096,12 1120,36 1120,768 1096,792 24,792 0,768 0,36" fill="rgba(0,0,0,0.45)"/>
       <polygon points="24,0 1096,0 1120,24 1120,756 1096,780 24,780 0,756 0,24" fill="#dcc590"/>
@@ -263,8 +291,10 @@
       <path d="M30 28 L35 23 L40 28 L35 33 Z M1080 28 L1085 23 L1090 28 L1085 33 Z M30 752 L35 747 L40 752 L35 757 Z M1080 752 L1085 747 L1090 752 L1085 757 Z" fill="#4a3220"/>
     </svg>
     <div id="ctitle" class="abs cin" data-t="card.title"></div>
-    <div id="csub" class="abs" data-t="card.subtitle"></div>
     <div class="rule2" style="left:40px;right:40px;top:96px"></div>
+    <div id="front" class="face">
+    <div id="crestfront" class="abs"><img id="crestf" alt="" src=""><div id="crestfname"></div></div>
+    <div id="csub" class="abs" data-t="card.subtitle"></div>
     <div class="hr" style="left:40px;right:40px;top:334px"></div>
     <div class="vr" style="left:300px;top:334px;height:396px"></div>
     <div id="pframe" class="abs">
@@ -283,7 +313,6 @@
       <div class="field"><span class="flabel cin" data-t="card.standing"></span><span id="standing" class="fval">-</span></div>
     </div>
     <div id="prog" class="abs"><span id="progtext"></span><div id="barwrap"><div id="bar"></div></div><div id="exam" data-t="card.exam"></div></div>
-    <div id="crestbox" class="abs"><img id="crest" alt="" src=""><div id="crestname"></div></div>
     <div id="fichas" class="abs"></div>
 
     <div id="recordbox" class="abs">
@@ -293,8 +322,6 @@
       <div class="tot"><span id="failed" class="n red">0</span><span class="tlab" data-t="card.failed"></span></div>
       <div class="tot"><span id="lost" class="n red">0</span><span class="tlab" data-t="card.lost"></span></div>
       <div id="fees"></div>
-      <div id="bonus"></div>
-      <div id="guild"></div>
     </div>
     <div id="recentbox" class="abs">
       <div class="h3 cin" data-t="card.recent"></div>
@@ -325,7 +352,24 @@
         </div>
       </div>
     </div>
-  </div>
+    </div>
+    <div id="back" class="face off">
+      <div id="bsub" class="abs" data-t="back.subtitle"></div>
+      <div class="hr" style="left:40px;right:40px;top:334px"></div>
+      <div class="vr" style="left:372px;top:334px;height:396px"></div>
+      <div class="vr" style="left:718px;top:334px;height:396px"></div>
+      <div id="crestbox" class="abs"><img id="crest" alt="" src=""><div id="crestname"></div></div>
+      <div id="gfields" class="abs">
+        <div class="field"><span class="flabel cin" data-t="back.guild"></span><span id="gname" class="fval">-</span></div>
+        <div class="field" style="width:240px;display:inline-block;margin-right:20px"><span class="flabel cin" data-t="back.members"></span><span id="gmembers" class="fval">-</span></div><div class="field" style="width:240px;display:inline-block"><span class="flabel cin" data-t="back.place"></span><span id="gplace" class="fval">-</span></div>
+        <div id="guild"></div>
+      </div>
+      <div id="bcol1" class="abs bcol"><div class="h3 cin" data-t="back.rankbonus"></div><div id="bonus" class="blist"></div></div>
+      <div id="bcol2" class="abs bcol"><div class="h3 cin" data-t="back.guildbonus"></div><div id="gbonus" class="blist"></div></div>
+      <div id="bcol3" class="abs bcol"><div class="h3 cin" data-t="back.mainquest"></div><div id="mqbonus" class="blist"></div>
+        <div id="titlebox"><div class="h3 cin" data-t="back.titles"></div><div id="titles" class="blist"></div></div></div>
+    </div>
+  </div></div>
 </div>
 
 <script>
@@ -343,6 +387,7 @@
     "card.standing": "STANDING",
     "card.noname": "Adventurer",
     "card.rank": "Adventurer, rank {rank}",
+    "card.rank.place": "Adventurer, rank {rank} - place {position}",
     "card.date": "{day} {month}, 4E {year}",
     "month.1": "Morning Star",
     "month.2": "Sun's Dawn",
@@ -386,16 +431,32 @@
     "card.lost": "Rank points lost",
     "card.fees": "Fees paid: {list}",
     "card.fees.none": "Fees paid: none yet",
-    "card.bonus": "Rank bonus: {list}",
-    "card.bonus.off": "Rank bonus: off",
-    "card.bonus.none": "Rank bonus: none",
-    "card.guild": "Your guild: {name}, {members} members, place {position}",
-    "card.guild.left": "Your guild: {name}, {members} members - too few: undone in {days} days",
+    "back.subtitle": "The guild, and what the card gives its bearer",
+    "back.guild": "GUILD",
+    "back.members": "MEMBERS",
+    "back.place": "PLACE ON THE BOARD",
+    "back.guild.none": "Not in a guild.",
+    "back.guild.left": "Too few members: the guild is undone in {days} days.",
+    "back.rankbonus": "RANK BONUS",
+    "back.guildbonus": "GUILD BONUS",
+    "back.mainquest": "MAIN QUEST",
+    "back.titles": "TITLES",
+    "back.bonus.empty": "None: not a member yet.",
+    "back.bonus.off": "Switched off.",
+    "back.bonus.none": "None at this rank.",
+    "back.gbonus.empty": "None: no guild.",
+    "back.gbonus.off": "Switched off.",
+    "back.gbonus.none": "None: the guild is not in the top six.",
+    "back.mq.none": "None yet.",
+    "mq.power": "Power: Hear the Choir",
     "bonus.health": "+{n} health",
     "bonus.magicka": "+{n} magicka",
     "bonus.stamina": "+{n} stamina",
     "bonus.gold": "+{n}% contract gold",
     "bonus.fee": "-{n}% guild fees",
+    "bonus.armor": "+{n} armor",
+    "bonus.resistmagic": "+{n}% magic resistance",
+    "bonus.damage": "+{n}% damage",
     "card.recent": "LAST PERKS TAKEN",
     "card.recent.none": "The taken stars are filled on the chart.",
     "card.history": "HISTORY",
@@ -470,6 +531,27 @@
     "Winterhold": "Winterhold", "Morthal": "Hjaalmarch", "Solitude": "Haafingar", "Falkreath": "Falkreath"
   };
   var crestShown = "none";
+  var FLIP_MS = 160;    // D1662: each half of the turn (fold, then open), the length of the #flipper transition
+  var cardLabel = "", cardCode = "", keyHeld = false;
+  function syncKey() {
+    var sc = num(S, "c_scan"), letter = "", row, i;
+    var rows = [[16,"QWERTYUIOP"],[30,"ASDFGHJKL"],[44,"ZXCVBNM"],[2,"1234567890"]];
+    hotkey = num(S, "hotkey");
+    cardLabel = S.c_keyname || (hotkey >= 112 && hotkey <= 123 ? "F" + (hotkey - 111) : "");
+    cardCode = "";
+    for (i = 0; i < rows.length; i++) {
+      row = rows[i];
+      if (sc >= row[0] && sc < row[0] + row[1].length) {
+        letter = row[1].charAt(sc - row[0]);
+        cardCode = (sc < 12 ? "Digit" : "Key") + letter;
+        hotkey = letter.charCodeAt(0); cardLabel = letter;
+        break;
+      }
+    }
+    if (sc === 57) { hotkey = 32; cardCode = "Space"; cardLabel = "Space"; }
+    if (sc >= 59 && sc <= 68 || sc === 87 || sc === 88) { cardCode = "F" + (hotkey - 111); }
+  }
+  var face = "front", flipBusy = false, flipSeq = 0;
   var ARM_MS = 450;    // the second click counts only this long after the first: a double click never takes
   var DETAIL_W = 330;   // the margin's width plus its gap, kept out of the chart's layout
 
@@ -660,6 +742,8 @@
   function fitLabels() {
     fitAll("#ctitle", 24, 14); fitAll("#csub", 13, 10); fitAll(".flabel", 11, 8); fitAll("#joined, #standing", 20, 12);
     fitAll("#progtext", 14, 10); fitAll("#exam", 13, 9); fitAll("#crestname", 12, 9); fitTokens();
+    fitAll("#bsub", 13, 10); fitAll("#gname", 24, 14); fitAll("#gmembers, #gplace", 20, 12); fitAll("#guild", 14, 10, true);
+    fitAll("#crestfname", 12, 9);
     fitAll(".h3", 13, 9); fitAll(".tlab", 14, 10); fitAll("#pplabel", 10, 6.5);
     fitColumn();
   }
@@ -682,22 +766,20 @@
     var rb = byId("recordbox"), rc = byId("recentbox"), cut = false, sizes = [13, 12, 11, 10, 9.5], i;
     for (i = 0; i < sizes.length; i++) {
       byId("fees").style.fontSize = sizes[i] + "px"; byId("fees").style.lineHeight = (sizes[i] + 4) + "px";
-      byId("bonus").style.fontSize = sizes[i] + "px"; byId("bonus").style.lineHeight = (sizes[i] + 4) + "px";
-      byId("guild").style.fontSize = sizes[i] + "px"; byId("guild").style.lineHeight = (sizes[i] + 4) + "px";
       byId("recent").className = i < 2 ? "" : (i < 4 ? "tight" : "tighter");
       // D231: the record box grew by the bonus line; the box of the last perks starts below it, never above 548
       rc.style.top = Math.max(i < 2 ? 548 : 500, rb.offsetTop + rb.offsetHeight + (i < 2 ? 14 : 8)) + "px";
       if (rc.offsetTop + rc.offsetHeight <= 742) { return; }
     }
-    // past the floor the oldest stamps leave; the chart still shows every taken star
-    while (rc.offsetTop + rc.offsetHeight > 742 && byId("recent").lastChild) {
-      if (!cut) { cut = true; fitCut.push("recentbox"); }
-      byId("recent").removeChild(byId("recent").lastChild);
-    }
-    // D376: then the oldest lines of history, the newest stays (the save keeps them all)
+    // D376, D1452: past the floor the oldest lines of history leave first, the newest stays (the save keeps them
+    // all); then the oldest stamps, and the chart still shows every taken star
     while (rc.offsetTop + rc.offsetHeight > 742 && byId("hist").childNodes.length > 1) {
       if (fitCut.indexOf("history") < 0) { fitCut.push("history"); }
       byId("hist").removeChild(byId("hist").lastChild);
+    }
+    while (rc.offsetTop + rc.offsetHeight > 742 && byId("recent").lastChild) {
+      if (!cut) { cut = true; fitCut.push("recentbox"); }
+      byId("recent").removeChild(byId("recent").lastChild);
     }
     if (rc.offsetTop + rc.offsetHeight > 742) { fitOver.push("recentbox"); }
   }
@@ -949,13 +1031,21 @@
 
   // ------------------------------------------------------------------- identity
   function drawCrest() {
-    var img = byId("crest"), hold = S["c_hold"] === undefined ? "" : String(S["c_hold"]);
+    var img = byId("crest"), imgf = byId("crestf"), hold = S["c_hold"] === undefined ? "" : String(S["c_hold"]);
     var c = CRESTS.hasOwnProperty(hold) ? CRESTS[hold] : null;
-    if (c === null) { img.style.display = "none"; img.removeAttribute("src"); setText("crestname", ""); crestShown = "none"; return; }
+    if (c === null) {
+      img.style.display = "none"; img.removeAttribute("src"); imgf.style.display = "none"; imgf.removeAttribute("src");
+      setText("crestname", ""); setText("crestfname", ""); crestShown = "none"; return;
+    }
     img.onerror = function () { img.style.display = "none"; crestShown = "missing"; send("AoTCardLog", "crest|missing|" + c); };
     img.onload = function () { img.style.display = "block"; crestShown = c; send("AoTCardLog", "crest|ok|" + c + "|" + img.naturalWidth); };
+    // D1805: the same file on the front; the log line stays the back's
+    imgf.onerror = function () { imgf.style.display = "none"; };
+    imgf.onload = function () { imgf.style.display = "block"; };
     img.src = "crest/" + c + ".png";
+    imgf.src = img.src;
     setText("crestname", tx("hold." + hold.toLowerCase()));
+    setText("crestfname", tx("hold." + hold.toLowerCase()));
     crestShown = "loading:" + c;
   }
   // D116: the player's portrait, a PNG the Lodestone native wrote next to this page; c_portrait is its name, or empty
@@ -988,7 +1078,9 @@
     byId("lvup").style.display = S["c_lvup"] === "1" ? "block" : "none";
     setText("joined", S["c_joined"] === undefined ? "-" : dateText(num(S, "c_joined")));
     drawnLetter = letter;
-    setText("standing", tx("card.rank", { rank: letter }));
+    // D1451: the place on the adventurers' board (c_rk_pos, empty before the first count) rides on the standing line
+    var place = S["c_rk_pos"] === undefined ? "" : String(S["c_rk_pos"]);
+    setText("standing", place === "" ? tx("card.rank", { rank: letter }) : tx("card.rank.place", { rank: letter, position: place }));
     drawFichas();
     drawCrest();
     drawPortrait();
@@ -1010,37 +1102,139 @@
       if (String(S["c_band" + b] === undefined ? "0,0" : S["c_band" + b]).split(",")[0] === "1") { paid.push(tx("band." + b)); }
     }
     setText("fees", paid.length ? tx("card.fees", { list: paid.join(tx("list.comma")) }) : tx("card.fees.none"));
-    var bonus = bonusText(S["c_bonus"] === undefined ? "" : String(S["c_bonus"]));
-    byId("bonus").style.display = bonus === "" ? "none" : "block";
-    setText("bonus", bonus);
+    // D1661: the bonuses, the guild and the main quest are drawn on the back, from the same keys the front read
+    putLines("bonus", bonusLines(S["c_bonus"] === undefined ? "" : String(S["c_bonus"]), "back.bonus"));
+    putLines("gbonus", bonusLines(S["c_gbonus"] === undefined ? "" : String(S["c_gbonus"]), "back.gbonus"));
     drawGuild();
+    drawMainQuest();
     drawRecent();
     drawHistory();
   }
 
-  // D566: c_guild (name, empty = no guild), c_guild_n ("members/cap"), c_guild_pos (place on the board), c_guild_left
-  // (whole days before it is undone, empty when it has enough members)
+  // D566, D1661: c_guild (name, empty = no guild), c_guild_n ("members/cap"), c_guild_pos (place on the board, empty
+  // before the first count), c_guild_left (whole days before it is undone, empty when it has enough members); the back
   function drawGuild() {
     var name = S["c_guild"] === undefined ? "" : String(S["c_guild"]), el = byId("guild");
-    if (name === "") { el.style.display = "none"; setText("guild", ""); return; }
     var n = String(S["c_guild_n"] === undefined ? "" : S["c_guild_n"]).split("/")[0];
     var left = S["c_guild_left"] === undefined ? "" : String(S["c_guild_left"]);
+    var pos = S["c_guild_pos"] === undefined ? "" : String(S["c_guild_pos"]);
+    setText("gname", name === "" ? "-" : name);
+    setText("gmembers", name === "" || n === "" ? "-" : n);
+    setText("gplace", name === "" || pos === "" ? "-" : pos);
+    if (name === "") { el.className = "muted"; setText("guild", tx("back.guild.none")); return; }
     el.className = left === "" ? "" : "warn";
-    el.style.display = "block";
-    setText("guild", left === "" ? tx("card.guild", { name: name, members: n, position: String(S["c_guild_pos"] || "") })
-      : tx("card.guild.left", { name: name, members: n, days: left }));
+    setText("guild", left === "" ? "" : tx("back.guild.left", { days: left }));
   }
-  // D231, D611: c_bonus is "" (not a member), "off", "none", or "health=50;magicka=50;stamina=50;gold=5;fee=15"
-  function bonusText(given) {
+  // D231, D611: c_bonus is "" (not a member), "off", "none", or "health=50;magicka=50;stamina=50;gold=5;fee=15";
+  // D1287: c_gbonus the same shape, with armor, resistmagic and damage too. D1661: one line per bonus on the back, the
+  // same bonus.* texts the front joined in one line; the three other cases are one quiet line (<head>.empty/off/none)
+  function bonusLines(given, head) {
     var code = given.toLowerCase(), items, out = [], i, kv;
-    if (code === "") { return ""; }
-    if (code === "off") { return tx("card.bonus.off"); }
+    if (code === "") { return { quiet: true, lines: [tx(head + ".empty")] }; }
+    if (code === "off") { return { quiet: true, lines: [tx(head + ".off")] }; }
     items = code.split(";");
     for (i = 0; i < items.length; i++) {
       kv = items[i].split("=");
       if (kv.length === 2 && has("bonus." + kv[0])) { out.push(tx("bonus." + kv[0], { n: kv[1] })); }
     }
-    return out.length ? tx("card.bonus", { list: out.join(tx("list.comma")) }) : tx("card.bonus.none");
+    return out.length ? { quiet: false, lines: out } : { quiet: true, lines: [tx(head + ".none")] };
+  }
+  function putLines(id, r) {
+    var host = byId(id), i, e;
+    clear(host);
+    for (i = 0; i < r.lines.length; i++) {
+      e = el("div", r.quiet ? "bline muted" : "bline"); e.textContent = r.lines[i]; host.appendChild(e);
+    }
+  }
+  // D1664: the main quest on the back: the bonus it gave that the player still holds (c_mq_power, the power of the
+  // Keep), and a place for titles (c_titles, "^"-separated), drawn only when the key comes; the game sends none today
+  function drawMainQuest() {
+    var lines = [];
+    if (S["c_mq_power"] === "1") { lines.push(tx("mq.power")); }
+    putLines("mqbonus", lines.length ? { quiet: false, lines: lines } : { quiet: true, lines: [tx("back.mq.none")] });
+    var t = S["c_titles"] === undefined ? "" : String(S["c_titles"]);
+    byId("titlebox").style.display = t === "" ? "none" : "block";
+    putLines("titles", { quiet: false, lines: t === "" ? [] : t.split("^") });
+  }
+  // ------------------------------------------------------------------- front and back (D1660 to D1664)
+  function showFace(f) {
+    face = f;
+    byId("front").className = f === "front" ? "face" : "face off";
+    byId("back").className = f === "back" ? "face" : "face off";
+  }
+  function linesOf(id) {
+    var list = byId(id).getElementsByClassName("bline"), out = [], i;
+    for (i = 0; i < list.length; i++) { out.push(list[i].textContent); }
+    return out.join(";");
+  }
+  function shown(id) {
+    var e = byId(id);
+    return e.offsetWidth > 0 && window.getComputedStyle(e).visibility === "visible" ? 1 : 0;
+  }
+  function faceText() {
+    return "|guild=" + byId("gname").textContent + "," + byId("gmembers").textContent + "," + byId("gplace").textContent +
+      "," + byId("guild").textContent + "|bonus=" + linesOf("bonus") + "|gbonus=" + linesOf("gbonus") +
+      "|mq=" + linesOf("mqbonus") + "|portrait=" + shown("portrait");
+  }
+  // D1662: fold to a line, show the other face, open; one turn at a time; a new opening cancels a turn in the air
+  var pendingFace = "", pendingVia = "";
+  function finishTurn(side) {
+    if (!flipBusy || pendingFace !== side) { return; }
+    pendingFace = "";
+    showFace(side);
+    byId("flipper").style.opacity = ""; byId("flipper").style.pointerEvents = "";
+    flipBusy = false;
+    send("AoTCardLog", "face|" + face + "|via=" + pendingVia + faceText());
+  }
+  // D1852: the card closing ends a turn still in the air, so no flip-timeout (and no second "close") comes after it.
+  // D1941: the stage is veiled and the card left as it is: the view hides now, and the next Show shows nothing until
+  // its payload is drawn (render puts the card back)
+  function dropTurn() {
+    if (pendingFace !== "") { send("AoTCardLog", "flip-drop|" + pendingFace); }
+    flipSeq += 1; flipBusy = false; pendingFace = ""; keyHeld = false;
+    byId("flipper").className = "";
+    byId("stagebox").className = "";
+  }
+  // D1938: the page of a tap goes before the turn back: no turn of its own is left, and the stage is veiled
+  function veil() {
+    flipSeq += 1; flipBusy = false; pendingFace = ""; keyHeld = false;
+    byId("stagebox").className = "";
+    send("AoTCardLog", "veil|" + face);
+  }
+  function flip(via) {
+    if (flipBusy) { return; }
+    flipBusy = true;
+    var seq = flipSeq, fl = byId("flipper"), to = face === "front" ? "back" : "front";
+    armedAt = 0;
+    if (animOn() && num(S, "c_flip3d") === 1) {
+      flipSeq += 1; seq = flipSeq;
+      pendingFace = to; pendingVia = via;
+      fl.style.opacity = "0"; fl.style.pointerEvents = "none";
+      send("AoTCardAction", "flip-" + to);
+      // D1939: after a tap the script owns the turn and its deadline; the page keeps its own only for a hold's page
+      if (num(S, "c_tapturn") !== 1) {
+        window.setTimeout(function () {
+          if (seq !== flipSeq || pendingFace !== to) { return; }
+          pendingFace = ""; flipBusy = false;
+          fl.style.visibility = "";
+          send("AoTCardLog", "flip-timeout|" + to);
+          send("AoTCardAction", "close");
+        }, 6500);
+      }
+      flipSeq += 1; seq = flipSeq;
+      return;
+    }
+    fl.className = "fold";
+    window.setTimeout(function () {
+      if (seq !== flipSeq) { return; }
+      showFace(to);
+      fl.className = "";
+      window.setTimeout(function () {
+        if (seq !== flipSeq) { return; }
+        flipBusy = false;
+        send("AoTCardLog", "face|" + face + "|via=" + via + faceText());
+      }, FLIP_MS);
+    }, FLIP_MS);
   }
 
   // c_recent ("Skill:Perk^Skill:Perk", newest first, at most 4: D093). Without it, one quiet line.
@@ -1390,7 +1584,11 @@
     try {
       // D184: the cursor comes on with the card in the hand; the press that opened the card began before the page had
       // the keyboard
-      if (String(payload).indexOf("c_cursor|") === 0) { keyArmed = false; send("AoTCardLog", "cursor|" + String(payload).substring(9)); return; }
+      if (String(payload) === "c_cardkey|1") { flip("key"); return; }
+      if (String(payload).indexOf("c_turned|") === 0) { finishTurn(String(payload).substring(9)); return; }
+      if (String(payload) === "c_closed|1") { dropTurn(); return; }
+      if (String(payload) === "c_veil|1") { veil(); return; }
+      if (String(payload).indexOf("c_cursor|") === 0) { keyHeld = false; send("AoTCardLog", "cursor|" + String(payload).substring(9)); return; }
       if (langBusy) { waiting.push(function () { onPayload(payload); }); return; }
       onPayload(payload);
     } catch (err) {
@@ -1408,10 +1606,20 @@
         for (var k in S) { if (S.hasOwnProperty(k) && k.charAt(0) === "t") { delete S[k]; } }
         delete S["c_trees"]; delete S["c_hold"]; delete S["c_portrait"]; delete S["c_bg"]; delete S["c_anim"]; delete S["c_lvup"];
         delete S["c_guild"]; delete S["c_guild_n"]; delete S["c_guild_pos"]; delete S["c_guild_left"];
+        delete S["c_mq_power"]; delete S["c_titles"];
         selNode = -1; armedAt = 0; lastResult = "";
+        // D1662: the header comes once per opening, and every opening shows the front
+        flipSeq += 1; flipBusy = false; pendingFace = ""; keyHeld = false; byId("flipper").style.opacity = ""; byId("flipper").style.pointerEvents = ""; byId("flipper").className = ""; showFace("front");
+        // D1938: a tap turned the card by the graph: the card stays hidden, as in a turn of the page's own, until
+        // c_turned|back shows the back (no flip-back sent: the script sent AoTCardFlip at the tap)
+        if (num(d, "c_tapturn") === 1) {
+          flipSeq += 1; flipBusy = true; pendingFace = "back"; pendingVia = "tap";
+          byId("flipper").style.opacity = "0"; byId("flipper").style.pointerEvents = "none";
+          send("AoTCardLog", "flip-tap|back");
+        }
       }
       for (var key in d) { if (d.hasOwnProperty(key)) { S[key] = d[key]; } }
-      var h = num(S, "hotkey"); if (h > 0) { hotkey = h; }
+      syncKey();
       if (pendingBuy !== null && d["t" + pendingBuy.col + "_skill"] !== undefined) {
         lastResult = num(S, "c_pp") < pendingBuy.pp ? "taken" : "refused";
         pendingBuy = null;
@@ -1430,7 +1638,7 @@
         "|taken=" + (byId("plane").getElementsByClassName("s2").length + byId("plane").getElementsByClassName("s3").length +
           byId("plane").getElementsByClassName("s4").length) + "|stamp=" + (byId("stamp").className === "show" ? 1 : 0) +
         "|tab=" + tab + "|recent=" + byId("recent").getElementsByClassName("stamp").length +
-        "|desc=" + descCount() + "|anim=" + (animOn() ? 1 : 0));
+        "|desc=" + descCount() + "|anim=" + (animOn() ? 1 : 0) + "|face=" + face + faceText());
       logFit(); logFits();
     } catch (err) {
       byId("stagebox").className = "";
@@ -1445,23 +1653,22 @@
   window.onresize = function () { fit(); logFit(); };
   // D154: the finger follows the click on the star field; capture, so it goes before the star's own click
   if (document.addEventListener) { document.addEventListener("mousedown", onTap, true); }
-  // No close button: the card key and Esc. AoT_Card.psc already closes on both; the page answers them
-  // too, for a focus that swallows the key before Papyrus sees it.
-  // D184: with the card in the hand the card key closes too, but only a press whose release the page saw first (the
-  // press that opened the card may still be down when the page gets the keyboard).
-  var keyArmed = false;
+  // Esc closes. The card key is shared with the MCM and the slim native card.
+  function isCardKey(e) {
+    if (cardCode && e.code && e.code !== "Unidentified") { return e.code === cardCode; }
+    return hotkey > 0 && e.keyCode === hotkey;
+  }
   document.onkeydown = function (ev) {
     var e = ev || window.event;
-    if (e.keyCode === 27) { send("AoTCardAction", "close"); return; }
-    if (hotkey > 0 && e.keyCode === hotkey) {
-      if (!animOn()) { send("AoTCardAction", "close"); return; }
-      if (keyArmed && !e.repeat) { keyArmed = false; send("AoTCardAction", "close"); }
-    }
+    if (e.keyCode === 27 || e.key === "Escape") { send("AoTCardAction", "close"); return; }
+    if (!isCardKey(e)) { return; }
+    if (e.preventDefault) { e.preventDefault(); }
+    if (!keyHeld && !e.repeat) { keyHeld = true; flip("key"); }
   };
   document.onkeyup = function (ev) {
-    var e = ev || window.event;
-    if (hotkey > 0 && e.keyCode === hotkey && animOn()) { keyArmed = true; }
+    if (isCardKey(ev || window.event)) { keyHeld = false; }
   };
+  window.onblur = function () { keyHeld = false; };
   var tries = 0;
   function announce() {
     var r = resolve("AoTCardAction");
