@@ -27,8 +27,11 @@ What the base mod needs, from the scripts it contains:
 - Prisma UI (the card's panel; Magelight UI is the secondary backend)
 - SkyUI (the settings page)
 - Address Library for SKSE Plugins (AdventurersOfTamriel.dll, the guild skills)
-- Optional: Agility Matters. The guild vendor sells the manuals of the dagger and bow skills only when it is installed
-- Optional: Open Animation Replacer. Arrow Spray plays through it; without it the manual of that skill is never on sale
+- Optional: Strength Matters, Intelligence Matters and Agility Matters, one or more of them, for the guild skills. The guild vendor sells the manual of a skill only when its mod is installed, and the skill works once that mod has been started:
+  - Strength Matters: Crosscut Flurry, Stormfire Lunge, Thunder Lunge, Stillblade Counter, Faultline Slam
+  - Intelligence Matters: Elemental Convergence, Arcane Lift
+  - Agility Matters: Backstab, Arrow Spray, Shadow Step, Arrow Barrage
+- Optional: Open Animation Replacer. Arrow Spray and Arrow Barrage play through it; without it the manuals of those two skills are never on sale
 - Optional: SKSE Menu Framework. Only when neither Prisma UI nor Magelight UI can draw the card, the card is a plain list in its window (rank, points, guild, ranking) instead of a message box; a click anywhere closes it. It needs Address Library and SSE Engine Fixes, as the framework does
 
 The adventurer card and its settings page are part of the base mod, not an option: the main plugin carries the two quests
