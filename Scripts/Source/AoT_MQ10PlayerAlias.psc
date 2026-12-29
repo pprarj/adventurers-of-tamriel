@@ -7,3 +7,10 @@ Event OnLocationChange(Location akOldLoc, Location akNewLoc)
 		q.PlayerMoved(akNewLoc)
 	EndIf
 EndEvent
+
+Event OnPlayerLoadGame()
+	AoT_MQ10 q = GetOwningQuest() as AoT_MQ10
+	If q
+		q.Loaded()
+	EndIf
+EndEvent

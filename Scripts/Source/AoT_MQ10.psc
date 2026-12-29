@@ -5,7 +5,9 @@ Scriptname AoT_MQ10 extends AoT_MQChapter
 lantern and 4 the forged card (AoT_MQ10ItemAlias), 5 the body, 6 the register leaf, 7 the outer door of Kagrenzel.
 Stages: 10 speak with a master, 20 search Kagrenzel (T1 gives Leaf 1), 30 in Kagrenzel, 40 the lantern taken, 50 the
 card taken (from any stage 20 to 40), 100 the card shown to a master (T2 or T2b). The lantern and the body are placed
-on the first entry into Kagrenzel at stage 20 or later, once per quest, never by the T1 fragment (D804).}
+on the first entry into Kagrenzel at stage 20 or later, once per quest, never by the T1 fragment (D804). A light stands
+by the body while the card is still on it (D2841), and a body placed by an older version at another spot is moved to
+the spot of mainquest.json (D2842).}
 
 Actor Property PlayerRef Auto
 AoT_MQ00 Property MQ00 Auto
@@ -23,6 +25,9 @@ Int Property CrystalLevel = 2 Auto
 Int Property Band = 1 Auto
 
 Bool _placed = False
+Bool _lit = False
+Bool _moving = False
+ObjectReference _bodyLight
 Int _hall = -1
 Int _tries = 0
 
@@ -131,6 +136,27 @@ Function PlayerMoved(Location akNew)
 		SetObjectiveDisplayed(30)
 		AoT_Core.Log("[AoT] MQ10: in Kagrenzel, stage 30")
 	EndIf
+	MoveBody()
+EndFunction
+
+Function Loaded()
+	{AoT_MQ10PlayerAlias, on each load: only a load inside Kagrenzel goes on to MoveBody, so a load anywhere else does
+	not wait and writes no log.}
+	If PlayerRef.GetCurrentLocation() != KagrenzelLocation || !PlayerRef.IsInInterior()
+		Return
+	EndIf
+	MoveBody()
+EndFunction
+
+Function PlayerElsewhere()
+	{AoT_MQDispatch, at the end of each loading screen and on each load outside a hall: inside Kagrenzel (the cell of the
+	lower door) this is MoveBody. The upper door changes no location, so no other call comes for it. Anywhere else it
+	returns at once, the dispatcher waits for this function.}
+	Cell c = LowerDoor.GetParentCell()
+	If !c || PlayerRef.GetParentCell() != c
+		Return
+	EndIf
+	MoveBody()
 EndFunction
 
 Function PlaceRefs()
@@ -152,13 +178,9 @@ Function PlaceRefs()
 	Float waited = Utility.GetCurrentRealTime() - t0
 	ObjectReference lantern = PlaceAt(LanternLight, Orb, "aot_mainq_mq10_lantern")
 	(GetAlias(3) as ReferenceAlias).ForceRefTo(lantern)
-	Actor body = PlaceAt(DecoyBase, LowerDoor, "aot_mainq_mq10_corpse") as Actor
+	Actor body = MakeBody()
 	ObjectReference card = None
 	If body
-		Float t1 = Utility.GetCurrentRealTime()
-		While !body.Is3DLoaded() && Utility.GetCurrentRealTime() - t1 < 3.0
-			Utility.Wait(0.1)
-		EndWhile
 		card = body.PlaceAtMe(ForgedCardBook, 1, True, False)
 		(GetAlias(4) as ReferenceAlias).ForceRefTo(card)
 		body.AddItem(card, 1, True)
@@ -172,6 +194,148 @@ Function PlaceRefs()
 	If body
 		AoT_Core.Log("[AoT] MQ10: body " + body + " at " + body.GetPositionX() as Int + " " + body.GetPositionY() as Int + " " + body.GetPositionZ() as Int + ", distDoor " + body.GetDistance(LowerDoor) as Int + ", dead " + body.IsDead() + ", card " + card + " " + body.GetItemCount(ForgedCardBook))
 	EndIf
+EndFunction
+
+Actor Function MakeBody()
+	{The chapter's dead man, alive, at the spot of mainquest.json; returns once his 3D is loaded or after 3 s. He is
+	killed by the caller, after the 3D, so he stays dressed.}
+	Actor body = PlaceAt(DecoyBase, LowerDoor, "aot_mainq_mq10_corpse") as Actor
+	If body
+		Float t1 = Utility.GetCurrentRealTime()
+		While !body.Is3DLoaded() && Utility.GetCurrentRealTime() - t1 < 3.0
+			Utility.Wait(0.1)
+		EndWhile
+	EndIf
+	Return body
+EndFunction
+
+Function MoveBody()
+	{Each entry into Kagrenzel and each load there, while the card is on the body (stage 20 to 49). The location change
+	comes before the cell is attached, so this waits up to 10 s for the body's cell to be attached and be the player's,
+	then reads the quest again. One caller at a time gets to PutBody. With the player outdoors it returns without waiting:
+	PlayerElsewhere comes once the player is inside.}
+	Int s = GetStage()
+	If !_placed || s < 20 || s >= 50 || !PlayerRef.IsInInterior()
+		Return
+	EndIf
+	ObjectReference body = (GetAlias(5) as ReferenceAlias).GetReference()
+	If !body
+		Return
+	EndIf
+	Cell c = body.GetParentCell()
+	Cell pc = PlayerRef.GetParentCell()
+	Float t0 = Utility.GetCurrentRealTime()
+	Int i = 0
+	While i < 50 && !(c && c == pc && c.IsAttached())
+		Utility.Wait(0.2)
+		i += 1
+		c = body.GetParentCell()
+		pc = PlayerRef.GetParentCell()
+	EndWhile
+	Float waited = Utility.GetCurrentRealTime() - t0
+	If !(c && c == pc && c.IsAttached())
+		AoT_Core.Log("[AoT] MQ10: body not checked, body cell " + c + ", player cell " + pc + ", waited " + waited + " s")
+		Return
+	EndIf
+	AoT_Core.Log("[AoT] MQ10: body cell ready, waited " + waited + " s")
+	If _moving
+		Return
+	EndIf
+	_moving = True
+	PutBody()
+	_moving = False
+EndFunction
+
+Function PutBody()
+	{MoveBody, the body's cell being the player's: the light stands by the body, and a body more than 400 from the spot
+	of mainquest.json is replaced there, with its light. A dead actor moved loses his clothes, so a new body is made,
+	takes over the card and whatever else was put on the old one, and the old one is deleted. There is one card, never a
+	copy: it goes from body to body, and if the player has it by then the old body stays. Moves no stage; running it
+	again does nothing more.}
+	Int s = GetStage()
+	If s < 20 || s >= 50
+		Return
+	EndIf
+	ObjectReference body = (GetAlias(5) as ReferenceAlias).GetReference()
+	If !body || body.GetItemCount(ForgedCardBook) < 1
+		Return
+	EndIf
+	LightBody()
+	String path = AoT_MQ00.ConfigPath()
+	If JsonUtil.FloatListCount(path, "aot_mainq_mq10_corpse") != 3
+		Return
+	EndIf
+	Float ox = JsonUtil.FloatListGet(path, "aot_mainq_mq10_corpse", 0)
+	Float oy = JsonUtil.FloatListGet(path, "aot_mainq_mq10_corpse", 1)
+	Float oz = JsonUtil.FloatListGet(path, "aot_mainq_mq10_corpse", 2)
+	Float x = body.GetPositionX()
+	Float y = body.GetPositionY()
+	Float z = body.GetPositionZ()
+	Float dx = x - LowerDoor.GetPositionX() - ox
+	Float dy = y - LowerDoor.GetPositionY() - oy
+	Float dz = z - LowerDoor.GetPositionZ() - oz
+	If dx * dx + dy * dy + dz * dz <= 160000.0
+		Return
+	EndIf
+	Actor old = body as Actor
+	Actor fresh = MakeBody()
+	If !fresh
+		Return
+	EndIf
+	If !fresh.Is3DLoaded()
+		AoT_Core.Log("[AoT] MQ10: body not replaced, no 3D " + fresh)
+		fresh.Disable()
+		fresh.Delete()
+		Return
+	EndIf
+	fresh.KillSilent()
+	; the player may have taken the card while the new body was loading
+	If GetStage() < 50 && old.GetItemCount(ForgedCardBook) > 0
+		old.RemoveItem(ForgedCardBook, 1, True, fresh)
+	EndIf
+	If fresh.GetItemCount(ForgedCardBook) < 1
+		AoT_Core.Log("[AoT] MQ10: body not replaced, the card left it at stage " + GetStage())
+		fresh.Disable()
+		fresh.Delete()
+		Return
+	EndIf
+	(GetAlias(5) as ReferenceAlias).ForceRefTo(fresh)
+	; what the new body does not already have was put on the old one
+	Int extra = 0
+	Int i = old.GetNumItems()
+	While i > 0
+		i -= 1
+		Form f = old.GetNthForm(i)
+		If f && f != ForgedCardBook
+			Int n = old.GetItemCount(f) - fresh.GetItemCount(f)
+			If n > 0
+				old.RemoveItem(f, n, True, fresh)
+				extra += n
+			EndIf
+		EndIf
+	EndWhile
+	old.Disable()
+	old.Delete()
+	body = fresh
+	If _bodyLight
+		_bodyLight.MoveTo(LowerDoor, JsonUtil.FloatListGet(path, "aot_mainq_mq10_light", 0), JsonUtil.FloatListGet(path, "aot_mainq_mq10_light", 1), JsonUtil.FloatListGet(path, "aot_mainq_mq10_light", 2), False)
+	EndIf
+	AoT_Core.Log("[AoT] MQ10: body moved from " + x as Int + " " + y as Int + " " + z as Int + " to " + body.GetPositionX() as Int + " " + body.GetPositionY() as Int + " " + body.GetPositionZ() as Int + ", distDoor " + body.GetDistance(LowerDoor) as Int + ", new " + body + ", card " + body.GetItemCount(ForgedCardBook) + ", extra items " + extra)
+EndFunction
+
+Function LightBody()
+	{A lit vanilla light that cannot be picked up (LightSpellLightStatic), by the body and moved from the lower door by
+	its own offset of mainquest.json (D2841). Once per quest, while the card is on the body. The claim has no call
+	before it.}
+	If _lit || !_placed || GetStage() >= 50
+		Return
+	EndIf
+	If !(GetAlias(5) as ReferenceAlias).GetReference()
+		Return
+	EndIf
+	_lit = True
+	_bodyLight = PlaceAt(Game.GetFormFromFile(0x00072759, "Skyrim.esm"), LowerDoor, "aot_mainq_mq10_light")
+	AoT_Core.Log("[AoT] MQ10: light by the body " + _bodyLight)
 EndFunction
 
 ObjectReference Function PlaceAt(Form akBase, ObjectReference akAnchor, String asKey)
@@ -250,6 +414,11 @@ Function Report()
 	If body
 		body.Disable()
 		body.Delete()
+	EndIf
+	If _bodyLight
+		_bodyLight.Disable()
+		_bodyLight.Delete()
+		_bodyLight = None
 	EndIf
 	(GetAlias(4) as ReferenceAlias).Clear()
 	MiscObject crystal = AoT_Crystals.Crystal(CrystalLevel, False)
